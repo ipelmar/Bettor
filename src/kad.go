@@ -13,7 +13,7 @@ import (
 )
 
 func init() { startDHT = startKademlia }
-func startKademlia(parent context.Context, n *node, seeds []peer.AddrInfo) (func(), error) {
+func startKademlia(parent context.Context, n *relayNode, seeds []peer.AddrInfo) (func(), error) {
 	ctx, cancel := context.WithCancel(parent)
 	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...))
 	if err != nil {

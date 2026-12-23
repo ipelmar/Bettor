@@ -28,8 +28,8 @@ func TestNativeNetwork(t *testing.T) {
 	e.Seed[0] = 7
 	mesh := mocknet.New()
 	t.Cleanup(func() { mesh.Close() })
-	var nodes []*node
-	var rounds []*round
+	var nodes []*relayNode
+	var rounds []*relayIdentityRound
 	for i := 0; i < 4; i++ {
 		service := ""
 		if i == 3 {
@@ -48,7 +48,7 @@ func TestNativeNetwork(t *testing.T) {
 	for i, n := range nodes {
 		var seeds []peer.AddrInfo
 		if i > 0 {
-			seeds = []peer.AddrInfo{address(rounds[0].self)}
+			seeds = []peer.AddrInfo{ticketPeerAddress(rounds[0].self)}
 		}
 		closeDHT, err := startKademlia(rounds[i].Context, n, seeds)
 		if err != nil {
@@ -72,27 +72,27 @@ func TestNativeNetwork(t *testing.T) {
 	for i, n := range nodes {
 		done := make(chan struct{})
 		r := rounds[i]
-		go func() { defer close(done); n.discover(r, nil) }()
+		go func() { defer close(done); n.discoverRelayPeers(r, nil) }()
 		t.Cleanup(func() { r.cancel(); <-done })
 	}
 	deadline := time.Now().Add(100 * time.Second)
 	for i, r := range rounds {
-		for r.count() != 3 && time.Now().Before(deadline) {
+		for r.verifiedPeerCount() != 3 && time.Now().Before(deadline) {
 			time.Sleep(100 * time.Millisecond)
 		}
-		if r.count() != 3 {
-			t.Fatalf("node %d admitted %d of 3 peers", i, r.count())
+		if r.verifiedPeerCount() != 3 {
+			t.Fatalf("node %d admitted %d of 3 peers", i, r.verifiedPeerCount())
 		}
 	}
 	t.Log("all four nodes admitted the other three using native verification")
 	for hops := 1; hops <= 3; hops++ {
-		if err := nodes[0].setHops(hops); err != nil {
+		if err := nodes[0].setCircuitHopCount(hops); err != nil {
 			t.Fatal(err)
 		}
 		exerciseSOCKS(t, nodes[0], true)
 		t.Logf("SOCKS ping/pong passed at %d hops", hops)
 	}
-	if err := nodes[0].setHops(4); err != nil {
+	if err := nodes[0].setCircuitHopCount(4); err != nil {
 		t.Fatal(err)
 	}
 	exerciseSOCKS(t, nodes[0], false)

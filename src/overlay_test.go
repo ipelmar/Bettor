@@ -18,6 +18,7 @@ import (
 	"testing"
 	"time"
 
+	"bettor/src/internal/wire"
 	lc "github.com/libp2p/go-libp2p/core/crypto"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -35,11 +36,11 @@ func testHash(seed, input []byte) ([32]byte, error) {
 	return out, nil
 }
 
-func testNode(t *testing.T, mesh mocknet.Mocknet, e epoch, service string) (*node, *round) {
+func testNode(t *testing.T, mesh mocknet.Mocknet, e workAnchor, service string) (*relayNode, *relayIdentityRound) {
 	t.Helper()
 	return testNodeWithWork(t, mesh, e, service, testHash)
 }
-func testNodeWithWork(t *testing.T, mesh mocknet.Mocknet, e epoch, service string, hash workHash) (*node, *round) {
+func testNodeWithWork(t *testing.T, mesh mocknet.Mocknet, e workAnchor, service string, hash workHashFunction) (*relayNode, *relayIdentityRound) {
 	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
@@ -54,25 +55,25 @@ func testNodeWithWork(t *testing.T, mesh mocknet.Mocknet, e epoch, service strin
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { h.Close() })
-	cert, err := certificate(key)
+	cert, err := createTransportCertificate(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := &node{host: h, cert: cert, service: service, slots: make(chan struct{}, 16)}
+	n := &relayNode{host: h, cert: cert, service: service, slots: make(chan struct{}, 16)}
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
-	r := &round{Context: ctx, cancel: cancel, e: e, hash: hash, peers: map[peer.ID]ticket{}}
-	r.self, err = mine(ctx, e, ticket{Peer: h.ID(), Addr: h.Addrs()[0].String(), Service: service != ""}, priv, hash)
+	r := &relayIdentityRound{Context: ctx, cancel: cancel, anchor: e, hash: hash, peers: map[peer.ID]workTicket{}}
+	r.self, err = mineRelayTicket(ctx, e, workTicket{Peer: h.ID(), Addr: h.Addrs()[0].String(), Service: service != ""}, priv, hash)
 	if err != nil {
 		t.Fatal(err)
 	}
 	n.active.Store(r)
-	h.SetStreamHandler(lookupProtocol, func(s network.Stream) { n.handle(s, n.lookup) })
-	h.SetStreamHandler(relayProtocol, func(s network.Stream) { n.handle(s, n.relay) })
+	h.SetStreamHandler(lookupProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handlePeerLookup) })
+	h.SetStreamHandler(relayProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handleRelayStream) })
 	return n, r
 }
-func easyEpoch() epoch {
-	var e epoch
+func easyEpoch() workAnchor {
+	var e workAnchor
 	for i := range e.Target {
 		e.Target[i] = 255
 	}
@@ -91,45 +92,45 @@ func TestVerifiedDiscoveryAndSOCKSCircuit(t *testing.T) {
 	old.Height = 1
 	old.Anchor[0] = 1
 	out, exit := testNode(t, mesh, old, "127.0.0.1:80")
-	for _, r := range []*round{cr, first, mr, exit} {
-		r.refresh([]epoch{old, e})
+	for _, r := range []*relayIdentityRound{cr, first, mr, exit} {
+		r.refreshAnchorWindow([]workAnchor{old, e})
 	}
 	servePing(out)
 	if err := mesh.LinkAll(); err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range []*round{first, exit} {
-		if err := middle.query(mr, address(r.self), mr.self.id()); err != nil {
+	for _, r := range []*relayIdentityRound{first, exit} {
+		if err := middle.queryRelayPeers(mr, ticketPeerAddress(r.self), mr.self.routingID()); err != nil {
 			t.Fatal(err)
 		}
 	}
-	if err := client.query(cr, address(mr.self), cr.self.id()); err != nil {
+	if err := client.queryRelayPeers(cr, ticketPeerAddress(mr.self), cr.self.routingID()); err != nil {
 		t.Fatal(err)
 	}
-	if len(cr.closest(cr.self.id())) != 3 {
+	if len(cr.closestRelayTickets(cr.self.routingID())) != 3 {
 		t.Fatal("missing referrals")
 	}
 	for _, hops := range []int{1, 2, 3} {
-		if err := client.setHops(hops); err != nil {
+		if err := client.setCircuitHopCount(hops); err != nil {
 			t.Fatal(err)
 		}
 		exerciseSOCKS(t, client, true)
 	}
-	client.setHops(4)
+	client.setCircuitHopCount(4)
 	exerciseSOCKS(t, client, false)
-	client.setHops(3)
-	cr.refresh([]epoch{e})
-	if cr.count() != 2 {
+	client.setCircuitHopCount(3)
+	cr.refreshAnchorWindow([]workAnchor{e})
+	if cr.verifiedPeerCount() != 2 {
 		t.Fatal("expired exit still in routing table")
 	}
 	exerciseSOCKS(t, client, false)
 }
 
-func exerciseSOCKS(t *testing.T, client *node, wantSuccess bool) {
+func exerciseSOCKS(t *testing.T, client *relayNode, wantSuccess bool) {
 	t.Helper()
 	a, b := net.Pipe()
 	defer a.Close()
-	go client.socks(b)
+	go client.serveSOCKSInBackground(b)
 	a.SetDeadline(time.Now().Add(15 * time.Second))
 	check := func(want string) {
 		t.Helper()
@@ -158,21 +159,21 @@ func TestAdmission(t *testing.T) {
 	e := easyEpoch()
 	_, r := testNode(t, mesh, e, "")
 	_, other := testNode(t, mesh, e, "")
-	for _, change := range []func(*ticket){func(v *ticket) { v.Nonce++ }, func(v *ticket) { v.Exit = true }, func(v *ticket) { v.Addr += "/ws" }, func(v *ticket) { v.Anchor[0]++ }, func(v *ticket) { v.Work[0]++ }, func(v *ticket) { v.Peer = r.self.Peer }, func(v *ticket) { v.Proof = "" }} {
+	for _, change := range []func(*workTicket){func(v *workTicket) { v.Nonce++ }, func(v *workTicket) { v.Exit = true }, func(v *workTicket) { v.Addr += "/ws" }, func(v *workTicket) { v.Anchor[0]++ }, func(v *workTicket) { v.Work[0]++ }, func(v *workTicket) { v.Peer = r.self.Peer }, func(v *workTicket) { v.Proof = "" }} {
 		bad := other.self
 		change(&bad)
-		if r.admit(bad) == nil {
+		if r.admitVerifiedRelay(bad) == nil {
 			t.Fatalf("admitted altered ticket %v", bad)
 		}
 	}
 	if len(r.peers) != 0 {
 		t.Fatal("unverified insertion")
 	}
-	if err := r.admit(other.self); err != nil {
+	if err := r.admitVerifiedRelay(other.self); err != nil {
 		t.Fatal(err)
 	}
 	r.cancel()
-	if r.admit(other.self) == nil {
+	if r.admitVerifiedRelay(other.self) == nil {
 		t.Fatal("accepted expired cached ticket")
 	}
 }
@@ -190,7 +191,7 @@ func TestWrongHopKey(t *testing.T) {
 	go func() {
 		tls.Server(b, &tls.Config{Certificates: []tls.Certificate{n.cert}, MinVersion: tls.VersionTLS13}).Handshake()
 	}()
-	if _, err := clientLayer(context.Background(), a, wrong.self); err == nil {
+	if _, err := openAuthenticatedTLSLayer(context.Background(), a, wrong.self); err == nil {
 		t.Fatal("accepted wrong relay")
 	}
 }
@@ -228,7 +229,7 @@ func TestHeaderSelection(t *testing.T) {
 		json.NewEncoder(w).Encode(map[string]any{"result": result})
 		return w.Result(), nil
 	})}
-	window, err := (headerReader{http.DefaultClient}).currentWindow(context.Background(), "http://monero.test/json_rpc")
+	window, err := (headerReader{http.DefaultClient}).readCurrentHeaderWindow(context.Background(), "http://monero.test/json_rpc")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -238,11 +239,11 @@ func TestHeaderSelection(t *testing.T) {
 	}
 	var h [32]byte
 	h[31] = 128
-	if meets(h, e.Target) {
+	if hashMeetsTarget(h, e.Target) {
 		t.Fatal("accepted insufficient work")
 	}
 	h[31] = 0
-	if !meets(h, e.Target) {
+	if !hashMeetsTarget(h, e.Target) {
 		t.Fatal("rejected valid work")
 	}
 }
@@ -256,27 +257,27 @@ func TestNativeRandomX(t *testing.T) {
 }
 
 func TestNearestFiftyAndPath(t *testing.T) {
-	var all []ticket
+	var all []workTicket
 	for i := 0; i < 90; i++ {
-		all = append(all, ticket{Proof: fmt.Sprintf("%0192x", i), Peer: peer.ID(fmt.Sprintf("relay%d", i)), Exit: true})
+		all = append(all, workTicket{Proof: fmt.Sprintf("%0192x", i), Peer: peer.ID(fmt.Sprintf("relay%d", i)), Exit: true})
 	}
-	target := all[80].id()
-	near := nearest(append([]ticket(nil), all...), target)
+	target := all[80].routingID()
+	near := nearestRelayTickets(append([]workTicket(nil), all...), target)
 	if len(near) != 50 || near[0] != all[80] {
 		t.Fatal("nearest lookup returned wrong peers")
 	}
 	for i := 1; i < len(near); i++ {
-		a := distance(near[i-1].id(), target)
-		b := distance(near[i].id(), target)
+		a := xorDistance(near[i-1].routingID(), target)
+		b := xorDistance(near[i].routingID(), target)
 		if bytes.Compare(a[:], b[:]) > 0 {
 			t.Fatal("incorrect XOR order")
 		}
 	}
-	path, err := choose(near, false, 3)
+	path, err := selectCircuitPath(near, false, 3)
 	if err != nil || path[0] == path[1] || path[0] == path[2] || path[1] == path[2] {
 		t.Fatal("invalid path", err)
 	}
-	if _, err := choose(near, true, 3); err == nil {
+	if _, err := selectCircuitPath(near, true, 3); err == nil {
 		t.Fatal("selected an exit without the requested service")
 	}
 }
@@ -286,8 +287,8 @@ func TestCellBoundaries(t *testing.T) {
 	defer a.Close()
 	defer b.Close()
 	payload := bytes.Repeat([]byte("data"), 450)
-	go func() { c := cellConn{Conn: a}; c.Write(payload); a.Close() }()
-	c := cellConn{Conn: b}
+	go func() { c := wire.CellConn{Conn: a}; c.Write(payload); a.Close() }()
+	c := wire.CellConn{Conn: b}
 	var got bytes.Buffer
 	buf := make([]byte, 11)
 	for {
@@ -316,14 +317,14 @@ func TestWindowAdmissionAndExpiry(t *testing.T) {
 	oldest.Anchor[0] = 70
 	_, local := testNode(t, mesh, latest, "")
 	_, remote := testNode(t, mesh, oldest, "")
-	if !local.refresh([]epoch{oldest, latest}) {
+	if !local.refreshAnchorWindow([]workAnchor{oldest, latest}) {
 		t.Fatal("local identity expired early")
 	}
-	if err := local.admit(remote.self); err != nil {
+	if err := local.admitVerifiedRelay(remote.self); err != nil {
 		t.Fatal(err)
 	}
-	local.refresh([]epoch{latest})
-	if local.count() != 0 || local.admit(remote.self) == nil {
+	local.refreshAnchorWindow([]workAnchor{latest})
+	if local.verifiedPeerCount() != 0 || local.admitVerifiedRelay(remote.self) == nil {
 		t.Fatal("accepted expired ticket")
 	}
 }
@@ -367,7 +368,7 @@ func TestDiscoveredHeaderAgreement(t *testing.T) {
 		}
 	}
 }
-func servePing(out *node) {
+func servePing(out *relayNode) {
 	out.dial = func(ctx context.Context, network, addr string) (net.Conn, error) {
 		if addr != out.service {
 			return nil, fmt.Errorf("wrong service %s", addr)

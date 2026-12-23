@@ -40,8 +40,8 @@ type sessionReply struct {
 type eventLog struct{ latest atomic.Value }
 
 func (e *eventLog) Write(b []byte) (int, error) { e.latest.Store(string(b)); return len(b), nil }
-func (p *panel) snapshot() sessionState {
-	s := sessionState{Mining: p.stopMining != nil, Visible: p.advertised, Hops: p.node.hopCount(), Phase: "Idle", Traffic: "No connections yet"}
+func (p *nodeControls) readSessionState() sessionState {
+	s := sessionState{Mining: p.stopMining != nil, Visible: p.advertised, Hops: p.node.circuitHopCount(), Phase: "Idle", Traffic: "No connections yet"}
 	if p.listener != nil {
 		s.Proxy = p.listener.Addr().String()
 	}
@@ -53,8 +53,8 @@ func (p *panel) snapshot() sessionState {
 		s.Traffic = traffic
 	}
 	if r := p.node.active.Load(); r != nil {
-		s.Peers = r.count()
-		for _, t := range r.closest(r.self.id()) {
+		s.Peers = r.verifiedPeerCount()
+		for _, t := range r.closestRelayTickets(r.self.routingID()) {
 			if t.Exit {
 				s.Exits++
 			}
@@ -63,14 +63,14 @@ func (p *panel) snapshot() sessionState {
 	return s
 }
 
-func (p *panel) serve(socket string) error {
+func (p *nodeControls) serve(socket string) error {
 	l, err := net.Listen("unix", socket)
 	if err != nil {
 		return err
 	}
-	return p.serveSessions(l)
+	return p.serveControlSessions(l)
 }
-func (p *panel) serveSessions(l net.Listener) error {
+func (p *nodeControls) serveControlSessions(l net.Listener) error {
 	ctx, cancel := context.WithCancel(p.ctx)
 	defer cancel()
 	var mu sync.Mutex
@@ -106,7 +106,7 @@ func (p *panel) serveSessions(l net.Listener) error {
 				mu.Lock()
 				defer mu.Unlock()
 				attached--
-				if attached == 0 && !p.snapshot().active() {
+				if attached == 0 && !p.readSessionState().active() {
 					cancel()
 				}
 			}()
@@ -121,17 +121,17 @@ func (p *panel) serveSessions(l net.Listener) error {
 				switch req.Action {
 				case "status", "detach", "stop":
 				case "m":
-					err = p.mining(p.stopMining == nil)
+					err = p.setMiningEnabled(p.stopMining == nil)
 				case "p":
-					err = p.proxy(p.listener == nil)
+					err = p.setProxyEnabled(p.listener == nil)
 				case "v":
-					p.visibility(!p.advertised)
+					p.setVisibilityEnabled(!p.advertised)
 				case "h":
-					err = p.node.setHops(req.Hops)
+					err = p.node.setCircuitHopCount(req.Hops)
 				default:
 					err = errors.New("unknown node action")
 				}
-				reply := sessionReply{State: p.snapshot()}
+				reply := sessionReply{State: p.readSessionState()}
 				reply.State.Event, _ = events.latest.Load().(string)
 				if err != nil {
 					reply.Error = err.Error()
@@ -175,7 +175,7 @@ func (c *console) request(action string, hops int) error {
 	return nil
 }
 
-func attach(data string, shutdown bool) error {
+func attachToBackgroundNode(data string, shutdown bool) error {
 	dir := filepath.Join(data, "control")
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return err

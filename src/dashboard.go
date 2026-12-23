@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"fmt"
-
 	"os"
 	"strings"
-
 	"unicode"
 
 	"golang.org/x/sys/unix"
@@ -23,10 +21,10 @@ func (p *console) run() error {
 	fd := int(os.Stdin.Fd())
 	orig, err := unix.IoctlGetTermios(fd, unix.TCGETS)
 	if err != nil || os.Getenv("TERM") == "dumb" {
-		return p.runLines()
+		return p.runLineConsole()
 	}
 	if _, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ); err != nil {
-		return p.runLines()
+		return p.runLineConsole()
 	}
 	mode := *orig
 	mode.Lflag &^= unix.ICANON | unix.ECHO
@@ -84,7 +82,7 @@ func (p *console) run() error {
 				}
 				d.busy = true
 				d.message = "Opening circuit…"
-				go func(addr, target string) { d.result <- probeSOCKS(ctx, addr, target) }(p.state.Proxy, d.target)
+				go func(addr, target string) { d.result <- probeSOCKSCircuit(ctx, addr, target) }(p.state.Proxy, d.target)
 			default:
 				if len(key) == 1 && key[0] >= 32 && key[0] < 127 && len(d.target) < 280 {
 					d.target += key

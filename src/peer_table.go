@@ -1,0 +1,111 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"sort"
+	"sync"
+
+	"github.com/libp2p/go-libp2p/core/peer"
+)
+
+const maxLookupPeers = 50
+
+type relayIdentityRound struct {
+	context.Context
+	cancel context.CancelFunc
+	anchor workAnchor
+	self   workTicket
+	hash   workHashFunction
+	mu     sync.Mutex
+	window map[[32]byte]workAnchor
+	peers  map[peer.ID]workTicket
+}
+
+func xorDistance(firstDistance, secondDistance [32]byte) (distance [32]byte) {
+	for index := range distance {
+		distance[index] = firstDistance[index] ^ secondDistance[index]
+	}
+	return
+}
+func nearestRelayTickets(peers []workTicket, target [32]byte) []workTicket {
+	sort.Slice(peers, func(index, otherIndex int) bool {
+		firstDistance := xorDistance(peers[index].routingID(), target)
+		secondDistance := xorDistance(peers[otherIndex].routingID(), target)
+		return bytes.Compare(firstDistance[:], secondDistance[:]) < 0
+	})
+	if len(peers) > maxLookupPeers {
+		return peers[:maxLookupPeers]
+	}
+	return peers
+}
+func (identityRound *relayIdentityRound) verifiedPeerCount() int {
+	identityRound.mu.Lock()
+	defer identityRound.mu.Unlock()
+	return len(identityRound.peers)
+}
+func (identityRound *relayIdentityRound) closestRelayTickets(target [32]byte) []workTicket {
+	identityRound.mu.Lock()
+	defer identityRound.mu.Unlock()
+	relayTickets := make([]workTicket, 0, len(identityRound.peers))
+	for _, candidateTicket := range identityRound.peers {
+		relayTickets = append(relayTickets, candidateTicket)
+	}
+	return nearestRelayTickets(relayTickets, target)
+}
+func (identityRound *relayIdentityRound) admitVerifiedRelay(candidateTicket workTicket) error {
+	if err := identityRound.Err(); err != nil {
+		return err
+	}
+	if candidateTicket.Peer == identityRound.self.Peer {
+		return errors.New("self reference")
+	}
+	identityRound.mu.Lock()
+	anchor, valid := identityRound.findWorkAnchor(candidateTicket.Anchor)
+	cached, ok := identityRound.peers[candidateTicket.Peer]
+	identityRound.mu.Unlock()
+	if !valid {
+		return errors.New("expired anchor")
+	}
+	if ok && cached == candidateTicket {
+		return nil
+	}
+	if err := verifyRelayTicket(anchor, candidateTicket, identityRound.hash); err != nil {
+		return err
+	}
+	identityRound.mu.Lock()
+	defer identityRound.mu.Unlock()
+	if _, ok := identityRound.findWorkAnchor(candidateTicket.Anchor); !ok {
+		return errors.New("expired anchor")
+	}
+	if len(identityRound.peers) >= 4096 && !ok {
+		return errors.New("epoch routing table full")
+	}
+	identityRound.peers[candidateTicket.Peer] = candidateTicket
+	return nil
+}
+
+// Caller holds r.mu.
+func (identityRound *relayIdentityRound) findWorkAnchor(hash [32]byte) (workAnchor, bool) {
+	if identityRound.window == nil {
+		return identityRound.anchor, identityRound.anchor.Anchor == hash
+	}
+	anchor, ok := identityRound.window[hash]
+	return anchor, ok
+}
+func (identityRound *relayIdentityRound) refreshAnchorWindow(headers []workAnchor) bool {
+	identityRound.mu.Lock()
+	defer identityRound.mu.Unlock()
+	identityRound.window = make(map[[32]byte]workAnchor, len(headers))
+	for _, anchor := range headers {
+		identityRound.window[anchor.Anchor] = anchor
+	}
+	for id, candidateTicket := range identityRound.peers {
+		if _, ok := identityRound.findWorkAnchor(candidateTicket.Anchor); !ok {
+			delete(identityRound.peers, id)
+		}
+	}
+	_, ok := identityRound.findWorkAnchor(identityRound.anchor.Anchor)
+	return ok
+}

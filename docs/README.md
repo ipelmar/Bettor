@@ -19,6 +19,19 @@ Building requires Go 1.25.7 or later, a C toolchain with cgo enabled, and access
 
 The installer checks RandomX against a known hash. If needed, it builds the pinned library using Git, CMake and a C++ compiler, then installs it in `../lib/bettor` relative to the binary directory. No shell library-path setting is required. To check an installation, run `bettor -check-randomx`. [RandomX v1.2.1](https://github.com/tevador/RandomX/tree/v1.2.1)
 
+## Code layout
+
+| Area | Responsibility |
+| --- | --- |
+| `src/main.go`, `src/node_controls.go`, `src/session.go` | Startup, service controls, and background node sessions. |
+| `src/dashboard.go`, `src/line_console.go` | Terminal dashboard and line console. |
+| `src/chain.go`, `src/header_source.go` | Monero header retrieval and agreement across sources. |
+| `src/identity.go`, `src/identity_lifecycle.go`, `src/randomx.go` | Work ticket creation, verification, and renewal. |
+| `src/peer_discovery.go`, `src/peer_table.go`, `src/kad.go` | Discovery, work ticket admission, and peer selection. |
+| `src/circuit.go`, `src/relay.go`, `src/relay_tls.go` | Route selection, stream forwarding, and authenticated TLS layers. |
+| `src/socks.go`, `src/exit.go` | SOCKS requests and exit connections. |
+| `src/internal/wire/`, `src/internal/netpolicy/` | Frame and cell encoding, and public IP address policy. |
+
 ## Build and test
 
 Go source and package tests live in `src/`. The module files stay at the repository root. The scripts locate the repository from their own paths.

@@ -14,52 +14,52 @@ import (
 
 const ticketDifficulty = 60_000
 
-type epoch struct {
+type workAnchor struct {
 	Height               uint64
 	Anchor, Seed, Target [32]byte
 }
 
 type headerReader struct{ client *http.Client }
 
-func (rdr headerReader) rpc(ctx context.Context, url, method string, params, out any) error {
-	b, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "bettor", "method": method, "params": params})
+func (reader headerReader) callJSONRPC(ctx context.Context, url, method string, params, out any) error {
+	requestBody, err := json.Marshal(map[string]any{"jsonrpc": "2.0", "id": "bettor", "method": method, "params": params})
 	if err != nil {
 		return err
 	}
-	req, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(b))
+	request, err := http.NewRequestWithContext(ctx, "POST", url, bytes.NewReader(requestBody))
 	if err != nil {
 		return err
 	}
-	req.Header.Set("Content-Type", "application/json")
-	res, err := rdr.client.Do(req)
+	request.Header.Set("Content-Type", "application/json")
+	response, err := reader.client.Do(request)
 	if err != nil {
 		return err
 	}
-	defer res.Body.Close()
-	if res.StatusCode != 200 {
-		return fmt.Errorf("monerod returned %s", res.Status)
+	defer response.Body.Close()
+	if response.StatusCode != 200 {
+		return fmt.Errorf("monerod returned %s", response.Status)
 	}
-	var r struct {
+	var rpcResponse struct {
 		Result json.RawMessage
 		Error  *struct{ Message string }
 	}
-	if err = json.NewDecoder(io.LimitReader(res.Body, 1<<20)).Decode(&r); err != nil {
+	if err = json.NewDecoder(io.LimitReader(response.Body, 1<<20)).Decode(&rpcResponse); err != nil {
 		return err
 	}
-	if r.Error != nil {
-		return errors.New(r.Error.Message)
+	if rpcResponse.Error != nil {
+		return errors.New(rpcResponse.Error.Message)
 	}
 	var status struct {
 		Status    string
 		Untrusted bool
 	}
-	if err = json.Unmarshal(r.Result, &status); err != nil {
+	if err = json.Unmarshal(rpcResponse.Result, &status); err != nil {
 		return err
 	}
 	if status.Status != "OK" || status.Untrusted {
 		return fmt.Errorf("unavailable trusted RPC result for %s", method)
 	}
-	return json.Unmarshal(r.Result, out)
+	return json.Unmarshal(rpcResponse.Result, out)
 }
 
 type header struct {
@@ -69,30 +69,30 @@ type header struct {
 	Orphan bool   `json:"orphan_status"`
 }
 
-func (rdr headerReader) headerAt(ctx context.Context, url string, h uint64) (header, [32]byte, error) {
+func (reader headerReader) readHeaderAtHeight(ctx context.Context, url string, height uint64) (header, [32]byte, error) {
 	var result struct {
 		Header header `json:"block_header"`
 	}
 	var digest [32]byte
-	err := rdr.rpc(ctx, url, "get_block_header_by_height", map[string]uint64{"height": h}, &result)
+	err := reader.callJSONRPC(ctx, url, "get_block_header_by_height", map[string]uint64{"height": height}, &result)
 	if err != nil {
 		return header{}, digest, err
 	}
-	v := result.Header
-	b, err := hex.DecodeString(v.Hash)
-	if err != nil || len(b) != 32 || v.Height != h || v.Orphan {
-		return v, digest, errors.New("invalid Monero header")
+	blockHeader := result.Header
+	requestBody, err := hex.DecodeString(blockHeader.Hash)
+	if err != nil || len(requestBody) != 32 || blockHeader.Height != height || blockHeader.Orphan {
+		return blockHeader, digest, errors.New("invalid Monero header")
 	}
-	copy(digest[:], b)
-	return v, digest, nil
+	copy(digest[:], requestBody)
+	return blockHeader, digest, nil
 }
 
-func (rdr headerReader) currentWindow(ctx context.Context, url string) (window []epoch, err error) {
+func (reader headerReader) readCurrentHeaderWindow(ctx context.Context, url string) (window []workAnchor, err error) {
 	var info struct {
 		Height                uint64
 		Mainnet, Synchronized bool
 	}
-	if err = rdr.rpc(ctx, url, "get_info", nil, &info); err != nil {
+	if err = reader.callJSONRPC(ctx, url, "get_info", nil, &info); err != nil {
 		return
 	}
 	if !info.Mainnet || !info.Synchronized || info.Height < 30 {
@@ -102,34 +102,34 @@ func (rdr headerReader) currentWindow(ctx context.Context, url string) (window [
 		Headers []header `json:"headers"`
 	}
 	tip := info.Height - 1
-	if err = rdr.rpc(ctx, url, "get_block_headers_range", map[string]uint64{"start_height": tip - 29, "end_height": tip}, &batch); err != nil {
+	if err = reader.callJSONRPC(ctx, url, "get_block_headers_range", map[string]uint64{"start_height": tip - 29, "end_height": tip}, &batch); err != nil {
 		return
 	}
 	if len(batch.Headers) != 30 {
 		return nil, errors.New("incomplete block window")
 	}
 	seeds := map[uint64][32]byte{}
-	for i, anchor := range batch.Headers {
-		var e epoch
-		e.Height = tip - 29 + uint64(i)
+	for offset, anchor := range batch.Headers {
+		var workAnchorEntry workAnchor
+		workAnchorEntry.Height = tip - 29 + uint64(offset)
 		digest, err := hex.DecodeString(anchor.Hash)
-		if err != nil || len(digest) != 32 || anchor.Height != e.Height || anchor.Orphan {
+		if err != nil || len(digest) != 32 || anchor.Height != workAnchorEntry.Height || anchor.Orphan {
 			return nil, errors.New("invalid window header")
 		}
-		copy(e.Anchor[:], digest)
-		var sh uint64
-		if e.Height > 2112 {
-			sh = (e.Height - 65) &^ 2047
+		copy(workAnchorEntry.Anchor[:], digest)
+		var seedHeight uint64
+		if workAnchorEntry.Height > 2112 {
+			seedHeight = (workAnchorEntry.Height - 65) &^ 2047
 		}
-		seed, ok := seeds[sh]
+		seed, ok := seeds[seedHeight]
 		if !ok {
-			_, seed, err = rdr.headerAt(ctx, url, sh)
+			_, seed, err = reader.readHeaderAtHeight(ctx, url, seedHeight)
 			if err != nil {
 				return nil, err
 			}
-			seeds[sh] = seed
+			seeds[seedHeight] = seed
 		}
-		e.Seed = seed
+		workAnchorEntry.Seed = seed
 		d, ok := new(big.Int).SetString(anchor.Wide, 0)
 		if !ok || d.Sign() <= 0 || d.BitLen() > 128 {
 			return nil, errors.New("invalid Monero difficulty")
@@ -137,8 +137,8 @@ func (rdr headerReader) currentWindow(ctx context.Context, url string) (window [
 		// Admission uses the same work budget on every mainnet anchor.
 		limit := new(big.Int).Lsh(big.NewInt(1), 256)
 		limit.Sub(limit, big.NewInt(1))
-		limit.Quo(limit, big.NewInt(ticketDifficulty)).FillBytes(e.Target[:])
-		window = append(window, e)
+		limit.Quo(limit, big.NewInt(ticketDifficulty)).FillBytes(workAnchorEntry.Target[:])
+		window = append(window, workAnchorEntry)
 	}
 	return window, nil
 }

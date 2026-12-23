@@ -13,6 +13,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"bettor/src/internal/netpolicy"
 )
 
 type headerSource struct {
@@ -32,13 +34,13 @@ func newHeaderSource(endpoint string) *headerSource {
 		if err != nil {
 			return nil, err
 		}
-		ips, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+		resolvedAddresses, err := net.DefaultResolver.LookupNetIP(ctx, "ip", host)
 		if err != nil {
 			return nil, err
 		}
 		var dial net.Dialer
-		for _, ip := range ips {
-			if publicIP(ip) {
+		for _, ip := range resolvedAddresses {
+			if netpolicy.IsPublicIP(ip) {
 				conn, err := dial.DialContext(ctx, network, net.JoinHostPort(ip.String(), port))
 				if err == nil {
 					return conn, nil
@@ -50,12 +52,12 @@ func newHeaderSource(endpoint string) *headerSource {
 	return &headerSource{client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
-func (s *headerSource) discover(ctx context.Context) error {
+func (source *headerSource) discover(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://monero.fail/nodes.json", nil)
 	if err != nil {
 		return err
 	}
-	res, err := s.client.Do(req)
+	res, err := source.client.Do(req)
 	if err != nil {
 		return err
 	}
@@ -89,45 +91,45 @@ func (s *headerSource) discover(ctx context.Context) error {
 	if len(nodes) < 2 {
 		return errors.New("directory returned fewer than two HTTPS nodes")
 	}
-	s.nodes = nodes
-	s.refreshed = time.Now()
+	source.nodes = nodes
+	source.refreshed = time.Now()
 	return nil
 }
 
-func (s *headerSource) window(ctx context.Context) ([]epoch, string, error) {
-	reader := headerReader{s.client}
-	if s.endpoint != "" {
-		w, err := reader.currentWindow(ctx, s.endpoint)
+func (source *headerSource) window(ctx context.Context) ([]workAnchor, string, error) {
+	reader := headerReader{source.client}
+	if source.endpoint != "" {
+		headerWindow, err := reader.readCurrentHeaderWindow(ctx, source.endpoint)
 		label := "Configured daemon"
-		if u, e := url.Parse(s.endpoint); e == nil {
+		if u, e := url.Parse(source.endpoint); e == nil {
 			label = u.Hostname()
 		}
-		return w, label, err
+		return headerWindow, label, err
 	}
-	if time.Since(s.refreshed) > time.Hour {
-		if err := s.discover(ctx); err != nil && len(s.nodes) == 0 {
+	if time.Since(source.refreshed) > time.Hour {
+		if err := source.discover(ctx); err != nil && len(source.nodes) == 0 {
 			return nil, "Discovering nodes", err
 		}
 	}
 	type result struct {
 		host   string
-		window []epoch
+		window []workAnchor
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
-	count := min(5, len(s.nodes))
+	count := min(5, len(source.nodes))
 	results := make(chan result, count)
 	for i := 0; i < count; i++ {
-		j := i + rand.IntN(len(s.nodes)-i)
-		s.nodes[i], s.nodes[j] = s.nodes[j], s.nodes[i]
+		randomIndex := i + rand.IntN(len(source.nodes)-i)
+		source.nodes[i], source.nodes[randomIndex] = source.nodes[randomIndex], source.nodes[i]
 		go func(endpoint string) {
-			w, err := reader.currentWindow(ctx, endpoint)
+			headerWindow, err := reader.readCurrentHeaderWindow(ctx, endpoint)
 			if err != nil {
-				w = nil
+				headerWindow = nil
 			}
 			u, _ := url.Parse(endpoint)
-			results <- result{u.Hostname(), w}
-		}(s.nodes[i])
+			results <- result{u.Hostname(), headerWindow}
+		}(source.nodes[i])
 	}
 	var received []result
 	for range count {

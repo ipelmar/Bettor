@@ -53,38 +53,38 @@ import (
 	"unsafe"
 )
 
-type workHash func(seed, input []byte) ([32]byte, error)
+type workHashFunction func(seed, input []byte) ([32]byte, error)
 
-func openRandomX() (workHash, error) {
-	exe, err := os.Executable()
+func openRandomX() (workHashFunction, error) {
+	executablePath, err := os.Executable()
 	if err != nil {
 		return nil, err
 	}
-	path := C.CString(filepath.Join(filepath.Dir(exe), "..", "lib", "bettor", "librandomx.so"))
+	path := C.CString(filepath.Join(filepath.Dir(executablePath), "..", "lib", "bettor", "librandomx.so"))
 	defer C.free(unsafe.Pointer(path))
-	if msg := C.load_rx(path); msg != nil {
-		return nil, errors.New(C.GoString(msg))
+	if loadError := C.load_rx(path); loadError != nil {
+		return nil, errors.New(C.GoString(loadError))
 	}
-	var mu sync.Mutex
-	var active []byte
+	var hashMutex sync.Mutex
+	var activeSeed []byte
 	hash := func(seed, input []byte) (out [32]byte, err error) {
-		mu.Lock()
-		defer mu.Unlock()
-		if !bytes.Equal(seed, active) {
-			active = nil
+		hashMutex.Lock()
+		defer hashMutex.Unlock()
+		if !bytes.Equal(seed, activeSeed) {
+			activeSeed = nil
 			if C.seed_rx(unsafe.Pointer(&seed[0]), C.size_t(len(seed))) == 0 {
 				return out, errors.New("RandomX VM initialization failed")
 			}
-			active = bytes.Clone(seed)
+			activeSeed = bytes.Clone(seed)
 		}
 		C.hash_rx(unsafe.Pointer(&input[0]), C.size_t(len(input)), unsafe.Pointer(&out[0]))
 		return out, nil
 	}
-	h, err := hash([]byte("test key 000"), []byte("This is a test"))
+	knownAnswer, err := hash([]byte("test key 000"), []byte("This is a test"))
 	if err != nil {
 		return nil, err
 	}
-	if hex.EncodeToString(h[:]) != "639183aae1bf4c9a35884cb46b09cad9175f04efd7684e7262a0ac1c2f0b4e3f" {
+	if hex.EncodeToString(knownAnswer[:]) != "639183aae1bf4c9a35884cb46b09cad9175f04efd7684e7262a0ac1c2f0b4e3f" {
 		return nil, errors.New("RandomX v1 known-answer test failed")
 	}
 	return hash, nil

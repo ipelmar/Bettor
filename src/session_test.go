@@ -35,10 +35,10 @@ func TestBackgroundSession(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			work := make(chan struct{})
-			p := panel{ctx: ctx, node: &node{}, hash: testHash, startWatch: func(ctx context.Context, _ workHash) { <-ctx.Done(); close(work) }}
+			p := nodeControls{ctx: ctx, node: &relayNode{}, hash: testHash, startWatch: func(ctx context.Context, _ workHashFunction) { <-ctx.Done(); close(work) }}
 			listener := &sessionListener{incoming: make(chan net.Conn), closed: make(chan struct{})}
 			done := make(chan error, 1)
-			go func() { err := p.serveSessions(listener); p.close(); done <- err }()
+			go func() { err := p.serveControlSessions(listener); p.close(); done <- err }()
 			dial := func() (*console, net.Conn) {
 				c, server := net.Pipe()
 				select {

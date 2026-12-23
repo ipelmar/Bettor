@@ -1,15 +1,11 @@
 package main
 
 import (
-	"bufio"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net"
-	"os"
-	"strconv"
-	"strings"
 	"time"
 
 	"github.com/libp2p/go-libp2p/core/network"
@@ -18,11 +14,11 @@ import (
 	socksproxy "golang.org/x/net/proxy"
 )
 
-type panel struct {
-	node       *node
+type nodeControls struct {
+	node       *relayNode
 	ctx        context.Context
-	startWatch func(context.Context, workHash)
-	hash       workHash
+	startWatch func(context.Context, workHashFunction)
+	hash       workHashFunction
 	stopMining context.CancelFunc
 	minerDone  chan struct{}
 	proxyAddr  string
@@ -34,7 +30,7 @@ type panel struct {
 	stopDHT    func()
 }
 
-func (n *node) HandlePeerFound(p peer.AddrInfo) {
+func (n *relayNode) HandlePeerFound(p peer.AddrInfo) {
 	if p.ID == n.host.ID() {
 		return
 	}
@@ -43,7 +39,7 @@ func (n *node) HandlePeerFound(p peer.AddrInfo) {
 	default:
 	}
 }
-func (p *panel) mining(on bool) error {
+func (p *nodeControls) setMiningEnabled(on bool) error {
 	if on == (p.stopMining != nil) {
 		return nil
 	}
@@ -67,7 +63,7 @@ func (p *panel) mining(on bool) error {
 	go func() { defer close(p.minerDone); p.startWatch(ctx, p.hash) }()
 	return nil
 }
-func (p *panel) visibility(on bool) {
+func (p *nodeControls) setVisibilityEnabled(on bool) {
 	if on == p.advertised {
 		return
 	}
@@ -86,8 +82,8 @@ func (p *panel) visibility(on bool) {
 		}
 		return
 	}
-	n.host.SetStreamHandler(lookupProtocol, func(s network.Stream) { n.handle(s, n.lookup) })
-	n.host.SetStreamHandler(relayProtocol, func(s network.Stream) { n.handle(s, n.relay) })
+	n.host.SetStreamHandler(lookupProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handlePeerLookup) })
+	n.host.SetStreamHandler(relayProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handleRelayStream) })
 	lan := mdns.NewMdnsService(n.host, "_bettor._udp", n)
 	if err := lan.Start(); err != nil {
 		lan.Close()
@@ -105,9 +101,9 @@ func (p *panel) visibility(on bool) {
 	}
 }
 
-var startDHT func(context.Context, *node, []peer.AddrInfo) (func(), error)
+var startDHT func(context.Context, *relayNode, []peer.AddrInfo) (func(), error)
 
-func (p *panel) proxy(on bool) error {
+func (p *nodeControls) setProxyEnabled(on bool) error {
 	if on == (p.listener != nil) {
 		return nil
 	}
@@ -154,8 +150,12 @@ func (p *panel) proxy(on bool) error {
 	}()
 	return nil
 }
-func (p *panel) close() { p.proxy(false); p.visibility(false); p.mining(false) }
-func probeSOCKS(parent context.Context, proxyAddr, target string) error {
+func (p *nodeControls) close() {
+	p.setProxyEnabled(false)
+	p.setVisibilityEnabled(false)
+	p.setMiningEnabled(false)
+}
+func probeSOCKSCircuit(parent context.Context, proxyAddr, target string) error {
 	if _, _, err := net.SplitHostPort(target); err != nil {
 		return err
 	}
@@ -170,85 +170,4 @@ func probeSOCKS(parent context.Context, proxyAddr, target string) error {
 		c.Close()
 	}
 	return err
-}
-func (p *console) runLines() error {
-	fmt.Println("BETTOR  /  NETWORK CONSOLE\n[m] Mining & identity   [v] Network visibility   [p] SOCKS port\n[check HOST:PORT] Open a circuit   [h N] Circuit hops   [s] Status   [q] Detach\nEnter a command and press Return.")
-	commands := make(chan string)
-	go func() {
-		defer close(commands)
-		scanner := bufio.NewScanner(os.Stdin)
-		for scanner.Scan() {
-			select {
-			case commands <- scanner.Text():
-			case <-p.ctx.Done():
-				return
-			}
-		}
-	}()
-	ticker := time.NewTicker(time.Second)
-	defer ticker.Stop()
-	previous := ""
-	for {
-		if err := p.request("status", 0); err != nil {
-			return err
-		}
-		if status := fmt.Sprintf("Identity %s | Visible %t | Verified peers %d | Web exits %d | SOCKS %s | Last circuit %s | Hops %d", p.state.Phase, p.state.Visible, p.state.Peers, p.state.Exits, p.state.Proxy, p.state.Traffic, p.state.Hops); status != previous {
-			fmt.Println(status)
-			previous = status
-		}
-		select {
-		case <-p.ctx.Done():
-			return nil
-		case <-ticker.C:
-		case line, ok := <-commands:
-			if !ok {
-				return nil
-			}
-			args := strings.Fields(line)
-			if len(args) == 0 {
-				continue
-			}
-			var err error
-			switch args[0] {
-			case "h":
-				if len(args) != 2 {
-					err = errors.New("use h NUMBER")
-				} else {
-					var hops int
-					hops, err = strconv.Atoi(args[1])
-					if err == nil {
-						err = p.request("h", hops)
-					}
-				}
-			case "m":
-				err = p.request("m", 0)
-			case "v":
-				err = p.request("v", 0)
-			case "p":
-				err = p.request("p", 0)
-			case "s":
-				previous = ""
-			case "q":
-				return nil
-			case "check":
-				if len(args) != 2 {
-					err = errors.New("use check HOST:PORT")
-				} else {
-					if p.state.Proxy == "" {
-						err = errors.New("turn on SOCKS first")
-					} else {
-						err = probeSOCKS(p.ctx, p.state.Proxy, args[1])
-					}
-					if err == nil {
-						fmt.Println("Circuit connected")
-					}
-				}
-			default:
-				err = errors.New("use m, v, p, s, check HOST:PORT or q")
-			}
-			if err != nil {
-				fmt.Println("Unavailable:", err)
-			}
-		}
-	}
 }

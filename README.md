@@ -1,6 +1,10 @@
 # Bettor
 
-Bettor is an experimental Go project exploring proof-of-work admission for a libp2p onion-routing network. It uses RandomX work tickets tied to recent Monero block headers, Kademlia peer discovery, and layered encrypted circuits. Applications can send TCP traffic through its local SOCKS5 proxy.
+![Bettor project banner](docs/assets/bettor-banner.png)
+
+**An experimental, Sybil-resistant onion-routing network inspired by Tor.**
+
+Bettor explores whether proof of work can make it more expensive for one operator to flood an onion-routing network with relay identities. Each relay earns a ticket by doing RandomX work tied to a recent Monero block. Bettor uses libp2p for discovery and a local SOCKS5 proxy to send TCP traffic through layered encrypted circuits.
 
 ## Quick setup
 
@@ -8,6 +12,7 @@ On Linux, install Go 1.25.7 or newer, Git, CMake, and a C++ compiler. From the r
 
 ```sh
 ./scripts/install.sh
+export PATH="$HOME/.local/bin:$PATH"
 bettor
 ```
 
