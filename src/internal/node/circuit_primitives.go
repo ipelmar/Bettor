@@ -34,6 +34,10 @@ func (localNode *RelayNode) openCircuitPrimitive(ctx context.Context, request ci
 		command.Action = "lookup"
 	case "directory-put":
 		command.Action = "publish"
+	case "provider-get":
+		command.Action = "provider-lookup"
+	case "provider-put":
+		command.Action = "provider-publish"
 	case "inbox-get":
 		command.Action = "inbox-lookup"
 	case "inbox-put":

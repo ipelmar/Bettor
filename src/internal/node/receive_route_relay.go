@@ -88,6 +88,33 @@ func (localNode *RelayNode) handleCircuitCommand(identity *RelayIdentityRound, l
 			return errors.New("invalid receive route request")
 		}
 		return localNode.prepareReceiveCircuit(trafficContext, connection)
+	case "provider-publish", "provider-lookup":
+		if command.Handle != ([32]byte{}) || !directoryrecords.IsProviderKey(command.Mailbox) {
+			return errors.New("invalid Bettor-IPFS provider key")
+		}
+		directory := localNode.directory.Load()
+		if directory == nil {
+			return errors.New("directory unavailable")
+		}
+		if err := wire.WriteFrame(layer, true); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(trafficContext, 8*time.Second)
+		defer cancel()
+		if command.Action == "provider-publish" {
+			if err := (directoryrecords.ProviderValidator{}).Validate(command.Mailbox, command.Record); err != nil {
+				return err
+			}
+			if err := directory.PutValue(ctx, command.Mailbox, command.Record); err != nil {
+				return err
+			}
+			return wire.WriteFrame(connection, true)
+		}
+		record, err := directory.GetValue(ctx, command.Mailbox)
+		if err != nil && !errors.Is(err, routing.ErrNotFound) {
+			return err
+		}
+		return wire.WriteFrame(connection, record)
 	case "publish":
 		if command.Handle != ([32]byte{}) || !directoryrecords.IsMailbox(command.Mailbox) || len(command.Record) > directoryrecords.MaxRecordSize {
 			return errors.New("invalid directory publication")
