@@ -228,6 +228,53 @@ func (localNode *RelayNode) lookupRelaytorOffer(ctx context.Context, invite rela
 	return &offer, nil
 }
 
+func (localNode *RelayNode) publishIncomingCall(ctx context.Context, invite relaytor.Invite, sender ed25519.PrivateKey) error {
+	record, err := relaytor.SealIncomingCall(invite, sender, time.Now())
+	if err != nil {
+		return err
+	}
+	connection, _, err := localNode.openRelaytorLeg(ctx, nil, relaytorCommand{
+		Action: "inbox-publish", Mailbox: relaytor.InboxMailbox(invite.Recipient), Record: record,
+	})
+	if err != nil {
+		return fmt.Errorf("open Relaytor inbox publication circuit: %w", err)
+	}
+	defer connection.Close()
+	connection.SetReadDeadline(time.Now().Add(12 * time.Second))
+	var published bool
+	if err := wire.ReadFrame(connection, &published); err != nil {
+		return fmt.Errorf("publish incoming call to Bettor DHT: %w", err)
+	}
+	if !published {
+		return errors.New("Bettor DHT declined incoming call")
+	}
+	return nil
+}
+
+func (localNode *RelayNode) lookupIncomingCall(ctx context.Context, privateKey ed25519.PrivateKey) (relaytor.Invite, bool, error) {
+	recipient := relaytor.ContactForKey(privateKey)
+	connection, _, err := localNode.openRelaytorLeg(ctx, nil, relaytorCommand{
+		Action: "inbox-lookup", Mailbox: relaytor.InboxMailbox(recipient),
+	})
+	if err != nil {
+		return relaytor.Invite{}, false, fmt.Errorf("open Relaytor inbox lookup circuit: %w", err)
+	}
+	defer connection.Close()
+	connection.SetReadDeadline(time.Now().Add(12 * time.Second))
+	var record []byte
+	if err := wire.ReadFrame(connection, &record); err != nil {
+		return relaytor.Invite{}, false, fmt.Errorf("look up incoming Bettor call: %w", err)
+	}
+	if len(record) == 0 {
+		return relaytor.Invite{}, false, nil
+	}
+	invite, err := relaytor.OpenIncomingCall(privateKey, record, time.Now())
+	if err != nil {
+		return relaytor.Invite{}, false, err
+	}
+	return invite, true, nil
+}
+
 func readRelaytorReady(connection net.Conn) error {
 	var ready bool
 	if err := wire.ReadFrame(connection, &ready); err != nil {

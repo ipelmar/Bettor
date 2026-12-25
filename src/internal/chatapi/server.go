@@ -38,10 +38,12 @@ type Event struct {
 }
 
 type Backend struct {
-	Contact string
-	Ready   func() bool
-	Invite  func(contact string) (string, error)
-	Open    func(ctx context.Context, action, invite string, notify func(string)) (net.Conn, string, error)
+	Contact  string
+	Ready    func() bool
+	Invite   func(contact string) (string, error)
+	Open     func(ctx context.Context, action, invite string, notify func(string)) (net.Conn, string, error)
+	Ring     func(ctx context.Context, contact string, notify func(string)) (net.Conn, string, error)
+	Incoming func(ctx context.Context) (invite, peer string, found bool, err error)
 }
 
 // Serve takes ownership of the listener and closes clients upon cancellation.
@@ -114,7 +116,28 @@ func serveClient(parent context.Context, local net.Conn, backend Backend) {
 			return
 		}
 		_ = emit(Event{Type: "invite", Invite: invite})
-	case "listen", "join":
+	case "incoming":
+		if !backend.Ready() {
+			fail(errors.New("Bettor needs a ready identity and enough verified relay peers"))
+			return
+		}
+		if backend.Incoming == nil {
+			fail(errors.New("Bettor incoming-call lookup is unavailable"))
+			return
+		}
+		lookupContext, stop := context.WithTimeout(ctx, 30*time.Second)
+		invite, peer, found, err := backend.Incoming(lookupContext)
+		stop()
+		if err != nil {
+			fail(err)
+			return
+		}
+		if found {
+			_ = emit(Event{Type: "incoming", Invite: invite, Peer: peer})
+		} else {
+			_ = emit(Event{Type: "waiting", Text: "No incoming calls found"})
+		}
+	case "listen", "join", "ring":
 		if !backend.Ready() {
 			fail(errors.New("Bettor needs a ready identity and enough verified relay peers"))
 			return
@@ -170,9 +193,19 @@ func serveChat(ctx context.Context, cancel context.CancelFunc, decoder *bufio.Sc
 		return
 	}
 	setup, stopSetup := context.WithTimeout(ctx, 3*time.Minute)
-	remote, peer, err := backend.Open(setup, request.Action, request.Invite, func(status string) {
-		_ = emit(Event{Type: "waiting", Text: status})
-	})
+	var remote net.Conn
+	var peer string
+	notify := func(status string) { _ = emit(Event{Type: "waiting", Text: status}) }
+	var err error
+	if request.Action == "ring" {
+		if backend.Ring == nil {
+			err = errors.New("Bettor outgoing call support is unavailable")
+		} else {
+			remote, peer, err = backend.Ring(setup, request.Contact, notify)
+		}
+	} else {
+		remote, peer, err = backend.Open(setup, request.Action, request.Invite, notify)
+	}
 	stopSetup()
 	if err != nil {
 		fail(err)

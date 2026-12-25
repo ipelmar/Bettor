@@ -19,6 +19,7 @@ type relaytorCommand struct {
 	Action  string
 	Mailbox string
 	Handle  [32]byte
+	Record  []byte
 }
 
 type relaytorDirectory struct{ routing.ValueStore }
@@ -104,6 +105,36 @@ func (localNode *RelayNode) handleRelaytorCommand(identity *RelayIdentityRound, 
 		}
 		if err := wire.WriteFrame(layer, true); err != nil {
 			return err
+		}
+		return wire.WriteFrame(connection, record)
+	case "inbox-publish", "inbox-lookup":
+		if command.Handle != ([32]byte{}) || !relaytor.IsInboxMailbox(command.Mailbox) || len(command.Record) > relaytor.MaxRecordSize {
+			return errors.New("invalid Relaytor inbox request")
+		}
+		directory := localNode.directory.Load()
+		if directory == nil {
+			return errors.New("Relaytor directory unavailable")
+		}
+		if err := wire.WriteFrame(layer, true); err != nil {
+			return err
+		}
+		ctx, cancel := context.WithTimeout(trafficContext, 8*time.Second)
+		defer cancel()
+		if command.Action == "inbox-publish" {
+			if err := (relaytor.InboxValidator{}).Validate(command.Mailbox, command.Record); err != nil {
+				return err
+			}
+			if err := directory.PutValue(ctx, command.Mailbox, command.Record); err != nil {
+				return err
+			}
+			return wire.WriteFrame(connection, true)
+		}
+		record, err := directory.GetValue(ctx, command.Mailbox)
+		if err != nil && !errors.Is(err, routing.ErrNotFound) {
+			return err
+		}
+		if len(record) > relaytor.MaxRecordSize {
+			return errors.New("Relaytor inbox response too large")
 		}
 		return wire.WriteFrame(connection, record)
 	case "join":

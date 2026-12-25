@@ -50,6 +50,30 @@ func TestRelaytorAPIChat(t *testing.T) {
 	second.wait(t, "closed", "")
 }
 
+func TestRelaytorIncomingCallIsFoundThroughBettorDHT(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	alice, bob, _, _ := relaytorTestNetwork(t, ctx)
+	aliceSocket := startChatTestSocket(t, ctx, alice)
+	bobSocket := startChatTestSocket(t, ctx, bob)
+
+	bobID := chatRequest(t, bobSocket, chatapi.Request{Action: "status"}).Contact
+	aliceID := chatRequest(t, aliceSocket, chatapi.Request{Action: "status"}).Contact
+	first := openChatTestClient(t, aliceSocket, chatapi.Request{Action: "ring", Contact: bobID})
+	first.wait(t, "waiting", "Incoming call published to the contact's encrypted Bettor inbox")
+	incoming := chatRequest(t, bobSocket, chatapi.Request{Action: "incoming"})
+	if incoming.Type != "incoming" || incoming.Invite == "" || incoming.Peer != aliceID {
+		t.Fatalf("unexpected incoming call: %+v", incoming)
+	}
+	second := openChatTestClient(t, bobSocket, chatapi.Request{Action: "join", Invite: incoming.Invite})
+	if first.wait(t, "connected", "").Peer != bobID {
+		t.Fatal("incoming call did not authenticate the expected caller")
+	}
+	second.wait(t, "connected", "")
+	first.send(t, chatapi.Request{Action: "send", Text: "call arrived from DHT"})
+	second.wait(t, "message", "call arrived from DHT")
+}
+
 func startChatTestSocket(t *testing.T, parent context.Context, relay *node.RelayNode) string {
 	t.Helper()
 	data, err := os.MkdirTemp("", "bettor-chat-test.")
@@ -157,9 +181,9 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 		output *bufio.Scanner
 		status *bufio.Scanner
 	}
-	start := func(socket, action string) process {
+	start := func(socket string, arguments ...string) process {
 		t.Helper()
-		cmd := command(socket, action, inviteFile)
+		cmd := command(socket, arguments...)
 		input, err := cmd.StdinPipe()
 		if err != nil {
 			t.Fatal(err)
@@ -190,9 +214,9 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 		}
 		t.Fatalf("Signalator never printed %q: %s (%v)", fragment, seen.String(), scanner.Err())
 	}
-	sender := start(aliceSocket, "listen")
+	sender := start(aliceSocket, "listen", inviteFile)
 	waitLine(sender.status, "Offer published")
-	recipient := start(bobSocket, "join")
+	recipient := start(bobSocket, "join", inviteFile)
 	waitLine(recipient.status, "Connected to")
 	waitLine(sender.status, "Connected to")
 	if _, err := io.WriteString(sender.input, "Hello from Signalator Alice\n"); err != nil {
@@ -207,6 +231,46 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 		t.Fatal(err)
 	}
 	if err := sender.cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := recipient.cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+
+	ringer := start(aliceSocket, "ring", strings.TrimSpace(string(id)))
+	waitLine(ringer.status, "Incoming call published")
+	incomingOutput, err := command(bobSocket, "incoming").CombinedOutput()
+	if err != nil {
+		t.Fatalf("Signalator incoming: %v, %s", err, incomingOutput)
+	}
+	var incomingInvite string
+	for _, line := range strings.Split(string(incomingOutput), "\n") {
+		if strings.HasPrefix(line, "Invite: ") {
+			incomingInvite = strings.TrimPrefix(line, "Invite: ")
+			break
+		}
+	}
+	if incomingInvite == "" {
+		t.Fatalf("Signalator did not find the DHT inbox call: %s", incomingOutput)
+	}
+	incomingFile := filepath.Join(t.TempDir(), "incoming.invite")
+	if err := os.WriteFile(incomingFile, []byte(incomingInvite+"\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	joiner := start(bobSocket, "join", incomingFile)
+	waitLine(joiner.status, "Connected to")
+	waitLine(ringer.status, "Connected to")
+	if _, err := io.WriteString(ringer.input, "Hello through the DHT inbox\n"); err != nil {
+		t.Fatal(err)
+	}
+	waitLine(joiner.output, "peer> Hello through the DHT inbox")
+	if _, err := io.WriteString(ringer.input, "/quit\n"); err != nil {
+		t.Fatal(err)
+	}
+	if err := ringer.cmd.Wait(); err != nil {
+		t.Fatal(err)
+	}
+	if err := joiner.cmd.Wait(); err != nil {
 		t.Fatal(err)
 	}
 }

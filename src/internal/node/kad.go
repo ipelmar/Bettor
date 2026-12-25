@@ -16,7 +16,9 @@ import (
 func init() { startDHT = StartKademlia }
 func StartKademlia(parent context.Context, n *RelayNode, seeds []peer.AddrInfo) (func(), error) {
 	ctx, cancel := context.WithCancel(parent)
-	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...), dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}))
+	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...),
+		dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}),
+		dht.NamespacedValidator(relaytor.InboxNamespace, relaytor.InboxValidator{}))
 	if err != nil {
 		cancel()
 		return nil, err

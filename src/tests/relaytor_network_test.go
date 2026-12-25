@@ -63,7 +63,8 @@ func relaytorTestNetwork(t *testing.T, ctx context.Context) (*node.RelayNode, *n
 		})
 		relays[index] = relay
 		table, err := dht.New(ctx, relay.Host(), dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer),
-			dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}))
+			dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}),
+			dht.NamespacedValidator(relaytor.InboxNamespace, relaytor.InboxValidator{}))
 		if err != nil {
 			t.Fatal(err)
 		}

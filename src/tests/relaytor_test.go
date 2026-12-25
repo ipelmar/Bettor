@@ -72,6 +72,42 @@ func TestRelaytorOfferProtection(t *testing.T) {
 	}
 }
 
+func TestRelaytorIncomingInboxProtectsCallInvite(t *testing.T) {
+	sender, recipient, stranger := newContactKey(t), newContactKey(t), newContactKey(t)
+	senderID, recipientID := relaytor.ContactForKey(sender), relaytor.ContactForKey(recipient)
+	invite, err := relaytor.NewInvite(senderID, recipientID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	record, err := relaytor.SealIncomingCall(invite, sender, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(record, []byte(invite.Encode())) {
+		t.Fatal("inbox record exposes the private call invite")
+	}
+	mailbox := relaytor.InboxMailbox(recipientID)
+	if !relaytor.IsInboxMailbox(mailbox) {
+		t.Fatal("inbox mailbox did not validate")
+	}
+	if err := (relaytor.InboxValidator{}).Validate(mailbox, record); err != nil {
+		t.Fatalf("valid inbox record rejected: %v", err)
+	}
+	opened, err := relaytor.OpenIncomingCall(recipient, record, now)
+	if err != nil || opened.Encode() != invite.Encode() {
+		t.Fatalf("recipient could not open incoming call: %v", err)
+	}
+	if _, err := relaytor.OpenIncomingCall(stranger, record, now); err == nil {
+		t.Fatal("unrelated contact opened incoming call")
+	}
+	tampered := bytes.Clone(record)
+	tampered[len(tampered)/2] ^= 1
+	if err := (relaytor.InboxValidator{}).Validate(mailbox, tampered); err == nil {
+		t.Fatal("accepted a tampered inbox record")
+	}
+}
+
 func TestRelaytorMutualAuthenticationRejectsWrongContact(t *testing.T) {
 	sender, recipient, wrong := newContactKey(t), newContactKey(t), newContactKey(t)
 	invite, err := relaytor.NewInvite(relaytor.ContactForKey(sender), relaytor.ContactForKey(recipient))
