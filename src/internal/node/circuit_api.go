@@ -16,6 +16,7 @@ import (
 
 func (localNode *RelayNode) circuitBackend() circuitapi.Backend {
 	return circuitapi.Backend{
+		PeerID: localNode.Host().ID().String(),
 		Ready: func() bool {
 			round := localNode.ActiveIdentity()
 			return round != nil && round.Err() == nil && localNode.circuitHopCount() >= 2 && round.VerifiedPeerCount() >= localNode.circuitHopCount()

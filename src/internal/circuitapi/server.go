@@ -35,9 +35,11 @@ type Event struct {
 	Text     string          `json:"text,omitempty"`
 	Data     string          `json:"data,omitempty"`
 	Ready    bool            `json:"ready,omitempty"`
+	PeerID   string          `json:"peer_id,omitempty"`
 }
 
 type Backend struct {
+	PeerID    string
 	Ready     func() bool
 	Primitive func(context.Context, json.RawMessage) (net.Conn, json.RawMessage, error)
 }
@@ -107,7 +109,7 @@ func serveClient(parent context.Context, local net.Conn, backend Backend) {
 
 	switch request.Action {
 	case "status":
-		_ = emit(Event{Type: "status", Ready: backend.Ready()})
+		_ = emit(Event{Type: "status", Ready: backend.Ready(), PeerID: backend.PeerID})
 	case "primitive":
 		if !backend.Ready() {
 			fail(errors.New("Bettor needs a ready identity and enough verified relay peers"))
