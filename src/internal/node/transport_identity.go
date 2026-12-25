@@ -8,10 +8,19 @@ import (
 )
 
 func loadOrCreateTransportKey(dataDirectory string) (ed25519.PrivateKey, error) {
+	return loadOrCreateKey(dataDirectory, "transport.seed")
+}
+
+// LoadRelaytorKey keeps the contact identity separate from the libp2p identity.
+func LoadRelaytorKey(dataDirectory string) (ed25519.PrivateKey, error) {
+	return loadOrCreateKey(dataDirectory, "relaytor.seed")
+}
+
+func loadOrCreateKey(dataDirectory, filename string) (ed25519.PrivateKey, error) {
 	if err := os.MkdirAll(dataDirectory, 0700); err != nil {
 		return nil, err
 	}
-	path := filepath.Join(dataDirectory, "transport.seed")
+	path := filepath.Join(dataDirectory, filename)
 	seed, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		seed = randomBytes(ed25519.SeedSize)
@@ -29,7 +38,7 @@ func loadOrCreateTransportKey(dataDirectory string) (ed25519.PrivateKey, error) 
 			return nil, closeErr
 		}
 		if err = os.Link(temporaryFile.Name(), path); errors.Is(err, os.ErrExist) {
-			return loadOrCreateTransportKey(dataDirectory)
+			return loadOrCreateKey(dataDirectory, filename)
 		} else if err != nil {
 			return nil, err
 		}
@@ -37,7 +46,7 @@ func loadOrCreateTransportKey(dataDirectory string) (ed25519.PrivateKey, error) 
 		return nil, err
 	}
 	if len(seed) != ed25519.SeedSize {
-		return nil, errors.New("invalid transport.seed")
+		return nil, errors.New("invalid " + filename)
 	}
 	return ed25519.NewKeyFromSeed(seed), nil
 }

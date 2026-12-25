@@ -30,6 +30,10 @@ func Run() error {
 	benchmark := flag.Bool("benchmark-mining", false, "measure local RandomX speed and expected ticket time")
 	backgroundWorker := flag.Bool("background-worker", false, "run the background node controller")
 	stopBackgroundNode := flag.Bool("stop", false, "stop the background node")
+	relaytorID := flag.Bool("relaytor-id", false, "print this node's Relaytor contact ID")
+	relaytorInvite := flag.String("relaytor-invite", "", "create a private invite for a contact ID")
+	relaytorListen := flag.String("relaytor-listen", "", "publish a live offer using an invite file")
+	relaytorJoin := flag.String("relaytor-join", "", "watch for and join an offer using an invite file")
 	flag.Parse()
 	if *headersOnly {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -63,6 +67,13 @@ func Run() error {
 		}
 		*data = filepath.Join(root, "bettor")
 	}
+	runRelaytor, handled, err := configureRelaytor(*data, *relaytorID, *relaytorInvite, *relaytorListen, *relaytorJoin)
+	if err != nil || handled {
+		return err
+	}
+	if runRelaytor != nil && (*interactive || *backgroundWorker || *stopBackgroundNode) {
+		return fmt.Errorf("Relaytor chat requires a foreground worker")
+	}
 	if !*backgroundWorker && (*interactive || *stopBackgroundNode) {
 		return attachToBackgroundNode(*data, *stopBackgroundNode)
 	}
@@ -71,6 +82,6 @@ func Run() error {
 	return node.RunWorker(ctx, node.WorkerConfig{
 		Listen: *listen, Advertise: *advertise, DataDirectory: *data,
 		Bootstrap: *bootstrap, Proxy: *proxy, RPCURL: *rpcURL, Service: *service,
-		InternetExit: *internet, Background: *backgroundWorker, Hops: *hops,
+		InternetExit: *internet, Background: *backgroundWorker, Hops: *hops, RunRelaytor: runRelaytor,
 	})
 }

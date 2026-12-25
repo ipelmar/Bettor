@@ -4,6 +4,7 @@ import (
 	"bettor/src/internal/randomx"
 	"context"
 	"errors"
+	"fmt"
 	"log"
 	"net"
 	"path/filepath"
@@ -19,6 +20,7 @@ type WorkerConfig struct {
 	Listen, Advertise, DataDirectory, Bootstrap, Proxy, RPCURL, Service string
 	InternetExit, Background                                            bool
 	Hops                                                                int
+	RunRelaytor                                                         func(context.Context, *RelayNode) error
 }
 
 // RunWorker hosts the overlay and, in background mode, its local control socket.
@@ -74,6 +76,11 @@ func RunWorker(ctx context.Context, config WorkerConfig) error {
 		localNode.maintainRelayIdentity(ctx, config.RPCURL, WorkTicket{Peer: libp2pHost.ID(), Addr: advertisedAddress.String(), Exit: config.InternetExit, Service: config.Service != ""}, seeds, hash)
 	}})
 	defer control.Close()
+	stopRelaytor, err := localNode.startRelaytorAPI(ctx, config.DataDirectory)
+	if err != nil {
+		return fmt.Errorf("start Relaytor API: %w", err)
+	}
+	defer stopRelaytor()
 	log.Printf("bootstrap address %s/p2p/%s", advertisedAddress, libp2pHost.ID())
 	if config.Background {
 		return control.serve(filepath.Join(config.DataDirectory, "control", "node.sock"))
@@ -86,6 +93,9 @@ func RunWorker(ctx context.Context, config WorkerConfig) error {
 		if err := control.setProxyEnabled(true); err != nil {
 			return err
 		}
+	}
+	if config.RunRelaytor != nil {
+		return config.RunRelaytor(ctx, localNode)
 	}
 	<-ctx.Done()
 	return nil

@@ -89,7 +89,7 @@ func (localNode *RelayNode) openCircuit(ctx context.Context, identityRound *Rela
 			}
 		}
 		attemptContext, cancelAttempt := context.WithTimeout(setupContext, 10*time.Second)
-		connection, suspect, err := localNode.buildCircuit(attemptContext, identityRound, destination, path)
+		connection, suspect, err := localNode.buildCircuit(attemptContext, identityRound, hopCommand{Destination: destination}, path)
 		cancelAttempt()
 		if err == nil {
 			return connection, nil
@@ -102,7 +102,7 @@ func (localNode *RelayNode) openCircuit(ctx context.Context, identityRound *Rela
 	return nil, fmt.Errorf("circuit setup failed after %d attempts: %w", circuitSetupAttempts, lastError)
 }
 
-func (localNode *RelayNode) buildCircuit(ctx context.Context, identityRound *RelayIdentityRound, destination string, path []WorkTicket) (net.Conn, peer.ID, error) {
+func (localNode *RelayNode) buildCircuit(ctx context.Context, identityRound *RelayIdentityRound, finalCommand hopCommand, path []WorkTicket) (net.Conn, peer.ID, error) {
 	first, err := localNode.openRelayStream(ctx, identityRound, path[0])
 	if err != nil {
 		return nil, path[0].Peer, err
@@ -127,7 +127,7 @@ func (localNode *RelayNode) buildCircuit(ctx context.Context, identityRound *Rel
 		if err != nil {
 			return nil, relayTicket.Peer, err
 		}
-		command := hopCommand{Destination: destination}
+		command := finalCommand
 		suspect := relayTicket.Peer
 		if index+1 < len(path) {
 			command = hopCommand{Next: &path[index+1]}

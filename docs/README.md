@@ -1,6 +1,6 @@
 # Bettor technical guide
 
-Bettor is an experimental Go onion-routing network with proof-of-work relay admission. A SOCKS5 CONNECT request opens a fresh circuit (three hops by default) through verified libp2p peers. Clients can reach a service exposed by an exit or use an opt-in public web exit. Bettor uses its own protocol and has no interoperability with Tor clients, relays, or onion services.
+Bettor is an experimental Go onion-routing network with proof-of-work relay admission. A SOCKS5 CONNECT request opens a fresh circuit (three hops by default) through verified libp2p peers. Clients can reach a service exposed by an exit or use an opt-in public web exit. Bettor uses its own protocol. Relaytor lets Bettor contacts open live conversations through the overlay.
 
 ## Install on Linux
 
@@ -27,6 +27,8 @@ The installer checks RandomX against a known hash. If needed, it builds the pinn
 | [`src/cli/`](../src/cli/) | Command flags, dashboard, line console, and attachment to the background node. |
 | [`src/internal/node/`](../src/internal/node/) | Worker startup, ticket lifecycle, discovery, circuit forwarding, SOCKS, and background service controls. |
 | [`src/internal/chain/`](../src/internal/chain/) and [`src/internal/randomx/`](../src/internal/randomx/) | Monero header retrieval and native proof-of-work hashing. |
+| [`src/internal/relaytor/`](../src/internal/relaytor/) | Contact invites, encrypted Kademlia records, and end-to-end TLS. |
+| [`src/internal/chatapi/`](../src/internal/chatapi/) | Versioned local chat socket used by external clients. |
 | [`src/internal/control/`](../src/internal/control/) | Request and reply types and a client for the local node socket. |
 | [`src/internal/wire/`](../src/internal/wire/) and [`src/internal/netpolicy/`](../src/internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
 | [`src/tests/`](../src/tests/) | Protocol, recovery, session, and native network tests. |
@@ -75,6 +77,41 @@ curl --noproxy '' --socks5-hostname 127.0.0.1:1080 https://example.com/
 ```
 
 The application sends its destination host and TCP port in the SOCKS handshake. Only applications configured to use the proxy route through Bettor. The web exit policy permits public ports 80 and 443. A circuit needs one distinct verified neighbor per hop, including a suitable exit. With one hop the client connects directly to the exit. For headless startup, pass `-hops N`; in line mode use `h N`.
+
+## Relaytor private contacts
+
+Relaytor opens one live, duplex stream between two contact identities. Use a Bettor network whose relays have Relaytor support and Kademlia enabled. Each end needs its own Bettor ticket and enough verified peers for at least two hops. Relaytor does not need a public web exit.
+
+1. Bob runs `bettor -relaytor-id` and sends the printed ID to Alice over a trusted channel. This stable public key is stored separately from Bob's relay transport key.
+2. Alice creates an invite for Bob. Share the file privately. It holds the lookup and encryption secret as well as both public contact IDs.
+
+   ```sh
+   (umask 077; bettor -relaytor-invite "$BOB_CONTACT_ID" > call.invite)
+   ```
+
+3. Alice publishes a live offer and Bob watches for it. Set `BETTOR_SEED` to a verified bootstrap address on each machine. Use the same data directory you used for your contact ID. These commands start foreground nodes, so stop any existing Bettor node using the same address and data directory before starting the call.
+
+   ```sh
+   # Alice
+   bettor -bootstrap "$BETTOR_SEED" -relaytor-listen call.invite
+
+   # Bob
+   bettor -bootstrap "$BETTOR_SEED" -relaytor-join call.invite
+   ```
+
+   After both sides report that the contact is authenticated, type a line and press Enter. Use Ctrl-C to stop. The offer expires after about two minutes from publication. Create a new invite for each call.
+
+Alice extends a circuit to a meeting relay, reserves a one-time handle, then sends a signed, encrypted offer to that relay for publishing in Kademlia. Bob sends the DHT lookup through his own circuit. Once he opens the offer, he builds a separate circuit to the meeting relay and presents the handle. The meeting relay joins the two streams. The endpoints authenticate the contact keys and negotiate TLS 1.3 inside the joined circuit. Each intermediate relay forwards traffic over its existing stream to the next hop.
+
+DHT nodes see the terminal relay's DHT request and an opaque mailbox key. The encrypted value contains the meeting relay ticket and handle. The endpoints and their paths are absent from the record. Entry relays still see their direct clients' network addresses, the meeting relay can link the two circuits, and observers may correlate timing. The current client still obtains a Bettor ticket. Relaytor currently supports live invitations rather than an offline mailbox.
+
+Test Relaytor with `./scripts/test.sh -run TestRelaytor`. The suite uses real Kademlia over simulated links, verifies publication and lookup at terminal relays, checks record expiry and contact authentication, exchanges messages both ways, and rejects reuse of the meeting handle.
+
+### Local Relaytor API
+
+A running Bettor worker serves the version 1 Relaytor API at `<node-data>/control/relaytor.sock`. The containing directory is owner-only and the socket uses mode `0600`. The default is `~/.local/share/bettor/control/relaytor.sock` unless you set `XDG_DATA_HOME` or `-data`. Restart older workers after updating. The local API uses the worker's existing ticket and relay discovery. It does not require SOCKS access.
+
+[Signalator](https://github.com/ipelmar/Signalator) is a separate CLI chat client for this socket. It manages contacts and handles user input. Bettor retains the private contact key, publishes and looks up encrypted offers through Relaytor circuits, and authenticates the remote contact before forwarding local messages. See the [Signalator API guide](https://github.com/ipelmar/Signalator/blob/main/docs/README.md#local-api) for request and event formats.
 
 ## Connection recovery
 
@@ -125,4 +162,4 @@ For nodes on different machines, use reachable listening addresses or supply an 
 
 `./scripts/test.sh` exercises four libp2p mock hosts, real BLS and TLS operations, verified discovery, SOCKS negotiation and bidirectional traffic through three relays. It also checks malformed tickets, incorrect hop keys, header selection, difficulty byte order, XOR selection and cell boundaries. The ordinary suite uses an in-memory work function. Set `BETTOR_TEST_RANDOMX=1` to run the separate native known-answer test.
 
-Proof of work sets a cost per ticket. A single operator can still mine multiple identities and operate several hops. Transport IDs and addresses are visible across epochs. Fixed-size data cells still expose timing and volume, and the exit can read application plaintext. The prototype lacks Tor's persistent entry guards, onion-service rendezvous and traffic-analysis defenses. Its anonymity and Sybil resistance have not been independently evaluated.
+Proof of work sets a cost per ticket. A single operator can still mine multiple identities and operate several hops. Transport IDs and addresses are visible across epochs. Fixed-size data cells still expose timing and volume, and the exit can read application plaintext. The prototype lacks Tor's persistent entry guards and comparable traffic-analysis defenses. Its anonymity and Sybil resistance have not been independently evaluated.

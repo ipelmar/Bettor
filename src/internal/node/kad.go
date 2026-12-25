@@ -3,6 +3,7 @@
 package node
 
 import (
+	"bettor/src/internal/relaytor"
 	"context"
 	"log"
 	"time"
@@ -15,16 +16,18 @@ import (
 func init() { startDHT = StartKademlia }
 func StartKademlia(parent context.Context, n *RelayNode, seeds []peer.AddrInfo) (func(), error) {
 	ctx, cancel := context.WithCancel(parent)
-	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...))
+	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...), dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}))
 	if err != nil {
 		cancel()
 		return nil, err
 	}
-	closeDHT := func() { cancel(); kad.Close() }
+	directory := &relaytorDirectory{kad}
+	closeDHT := func() { n.directory.CompareAndSwap(directory, nil); cancel(); kad.Close() }
 	if err := kad.Bootstrap(ctx); err != nil {
 		closeDHT()
 		return nil, err
 	}
+	n.directory.Store(directory)
 	rendezvous := routing.NewRoutingDiscovery(kad)
 	go func() {
 		const group = "bettor/relays/v1"

@@ -45,6 +45,14 @@ func testNodeWithWork(t *testing.T, mesh mocknet.Mocknet, e chain.WorkAnchor, se
 }
 func testNodeWithDial(t *testing.T, mesh mocknet.Mocknet, e chain.WorkAnchor, service string, hash randomx.HashFunction, dial func(context.Context, string, string) (net.Conn, error)) (*node.RelayNode, *node.RelayIdentityRound) {
 	t.Helper()
+	return testNodeWithConfig(t, mesh, e, hash, func(config *node.Config) {
+		config.Service = service
+		config.Dial = dial
+	})
+}
+
+func testNodeWithConfig(t *testing.T, mesh mocknet.Mocknet, e chain.WorkAnchor, hash randomx.HashFunction, configure func(*node.Config)) (*node.RelayNode, *node.RelayIdentityRound) {
+	t.Helper()
 	_, key, err := ed25519.GenerateKey(rand.Reader)
 	if err != nil {
 		t.Fatal(err)
@@ -62,8 +70,10 @@ func testNodeWithDial(t *testing.T, mesh mocknet.Mocknet, e chain.WorkAnchor, se
 	if err != nil {
 		t.Fatal(err)
 	}
-	n := node.New(node.Config{Host: h, Certificate: cert, Service: service, Dial: dial})
-	ticket, err := node.MineRelayTicket(context.Background(), e, node.WorkTicket{Peer: h.ID(), Addr: h.Addrs()[0].String(), Service: service != ""}, priv, hash)
+	config := node.Config{Host: h, Certificate: cert}
+	configure(&config)
+	n := node.New(config)
+	ticket, err := node.MineRelayTicket(context.Background(), e, node.WorkTicket{Peer: h.ID(), Addr: h.Addrs()[0].String(), Service: config.Service != ""}, priv, hash)
 	if err != nil {
 		t.Fatal(err)
 	}

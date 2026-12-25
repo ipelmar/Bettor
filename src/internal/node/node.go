@@ -8,10 +8,13 @@ import (
 
 	"github.com/libp2p/go-libp2p/core/host"
 	"github.com/libp2p/go-libp2p/core/peer"
+	"github.com/libp2p/go-libp2p/core/routing"
 )
 
 type RelayNode struct {
 	chainSource atomic.Value
+	directory   atomic.Pointer[relaytorDirectory]
+	meetings    meetingTable
 	hops        atomic.Int32
 	traffic     atomic.Value
 	dial        func(context.Context, string, string) (net.Conn, error)
@@ -32,17 +35,22 @@ type Config struct {
 	Dial         func(context.Context, string, string) (net.Conn, error)
 	Service      string
 	InternetExit bool
+	Directory    routing.ValueStore
 }
 
 func New(config Config) *RelayNode {
 	if config.Dial == nil {
 		config.Dial = (&net.Dialer{}).DialContext
 	}
-	return &RelayNode{
+	localNode := &RelayNode{
 		host: config.Host, cert: config.Certificate, dial: config.Dial,
 		service: config.Service, internet: config.InternetExit,
 		slots: make(chan struct{}, 64), candidates: make(chan peer.AddrInfo, 64),
 	}
+	if config.Directory != nil {
+		localNode.directory.Store(&relaytorDirectory{config.Directory})
+	}
+	return localNode
 }
 
 func (localNode *RelayNode) Host() host.Host                  { return localNode.host }
