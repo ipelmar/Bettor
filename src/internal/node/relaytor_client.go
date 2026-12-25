@@ -30,6 +30,8 @@ type rendezvousOffer struct {
 	Handle [32]byte
 }
 
+const relaytorCircuitSetupAttempts = 3
+
 func (session RelaytorSession) validate() error {
 	if len(session.PrivateKey) != ed25519.PrivateKeySize {
 		return errors.New("Relaytor contact key is missing")
@@ -98,24 +100,37 @@ func (localNode *RelayNode) openRelaytorLeg(ctx context.Context, final *WorkTick
 				peers = kept
 			}
 			if len(peers) >= required {
-				for index := range required {
-					choice, err := rand.Int(rand.Reader, big.NewInt(int64(len(peers)-index)))
-					if err != nil {
-						return nil, WorkTicket{}, err
+				var lastError error
+				for range relaytorCircuitSetupAttempts {
+					pathPool := append([]WorkTicket(nil), peers...)
+					for index := range required {
+						choice, err := rand.Int(rand.Reader, big.NewInt(int64(len(pathPool)-index)))
+						if err != nil {
+							return nil, WorkTicket{}, err
+						}
+						next := index + int(choice.Int64())
+						pathPool[index], pathPool[next] = pathPool[next], pathPool[index]
 					}
-					next := index + int(choice.Int64())
-					peers[index], peers[next] = peers[next], peers[index]
+					path := append([]WorkTicket(nil), pathPool[:required]...)
+					if final != nil {
+						path = append(path, *final)
+					}
+					attempt, cancel := context.WithTimeout(ctx, 12*time.Second)
+					unhook := context.AfterFunc(identity.Context, cancel)
+					conn, _, buildError := localNode.buildCircuit(attempt, identity, hopCommand{Relaytor: &command}, path)
+					unhook()
+					cancel()
+					if buildError == nil {
+						return conn, path[len(path)-1], nil
+					}
+					lastError = buildError
+					if ctx.Err() != nil || identity.Err() != nil {
+						break
+					}
 				}
-				path := peers[:required]
-				if final != nil {
-					path = append(path, *final)
+				if lastError != nil {
+					return nil, WorkTicket{}, fmt.Errorf("Relaytor circuit setup failed after %d paths: %w", relaytorCircuitSetupAttempts, lastError)
 				}
-				attempt, cancel := context.WithTimeout(ctx, 12*time.Second)
-				unhook := context.AfterFunc(identity.Context, cancel)
-				conn, _, err := localNode.buildCircuit(attempt, identity, hopCommand{Relaytor: &command}, path)
-				unhook()
-				cancel()
-				return conn, path[len(path)-1], err
 			}
 		}
 		select {

@@ -1,0 +1,5 @@
+.git
+.bettor
+bin
+examples/local-demo/state
+*.log

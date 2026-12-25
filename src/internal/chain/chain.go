@@ -12,8 +12,6 @@ import (
 	"net/http"
 )
 
-const TicketDifficulty = 60_000
-
 type WorkAnchor struct {
 	Height               uint64
 	Anchor, Seed, Target [32]byte
