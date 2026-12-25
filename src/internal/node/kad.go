@@ -23,7 +23,7 @@ func StartKademlia(parent context.Context, n *RelayNode, seeds []peer.AddrInfo) 
 		cancel()
 		return nil, err
 	}
-	directory := &relaytorDirectory{kad}
+	directory := &directoryStore{kad}
 	closeDHT := func() { n.directory.CompareAndSwap(directory, nil); cancel(); kad.Close() }
 	if err := kad.Bootstrap(ctx); err != nil {
 		closeDHT()

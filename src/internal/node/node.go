@@ -13,7 +13,7 @@ import (
 
 type RelayNode struct {
 	chainSource     atomic.Value
-	directory       atomic.Pointer[relaytorDirectory]
+	directory       atomic.Pointer[directoryStore]
 	receiveCircuits receiveRouteTable
 	hops            atomic.Int32
 	traffic         atomic.Value
@@ -48,7 +48,7 @@ func New(config Config) *RelayNode {
 		slots: make(chan struct{}, 64), candidates: make(chan peer.AddrInfo, 64),
 	}
 	if config.Directory != nil {
-		localNode.directory.Store(&relaytorDirectory{config.Directory})
+		localNode.directory.Store(&directoryStore{config.Directory})
 	}
 	return localNode
 }

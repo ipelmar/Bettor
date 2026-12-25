@@ -32,7 +32,7 @@ func startChatTestSocket(t *testing.T, parent context.Context, relay *node.Relay
 	}
 	ctx, cancel := context.WithCancel(parent)
 	done := make(chan error, 1)
-	go func() { done <- relay.ServeRelaytorAPI(ctx, listener, data) }()
+	go func() { done <- relay.ServeCircuitAPI(ctx, listener) }()
 	t.Cleanup(func() {
 		cancel()
 		if err := <-done; err != nil {

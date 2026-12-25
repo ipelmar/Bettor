@@ -1,6 +1,6 @@
 # Bettor technical guide
 
-Bettor is an experimental Go onion-routing network with proof-of-work relay admission. A SOCKS5 CONNECT request opens a fresh circuit (three hops by default) through verified libp2p peers. Clients can reach a service exposed by an exit or use an opt-in public web exit. Bettor uses its own protocol. Relaytor lets Bettor contacts open live conversations through the overlay.
+Bettor is an experimental Go onion-routing network with proof-of-work relay admission. A SOCKS5 CONNECT request opens a fresh circuit (three hops by default) through verified libp2p peers. Clients can reach a service exposed by an exit or use an opt-in public web exit. Bettor uses its own protocol. The separate Relaytor library uses Bettor circuits to connect contacts by ID.
 
 ## Install on Linux
 
@@ -28,7 +28,7 @@ The installer checks RandomX against a known hash. If needed, it builds the pinn
 | [`src/internal/node/`](../src/internal/node/) | Worker startup, ticket lifecycle, discovery, circuit forwarding, SOCKS, and background service controls. |
 | [`src/internal/chain/`](../src/internal/chain/) and [`src/internal/randomx/`](../src/internal/randomx/) | Monero header retrieval and native proof-of-work hashing. |
 | [`src/internal/directoryrecords/`](../src/internal/directoryrecords/) | Validation of expiring signed directory records; endpoint keys and session logic live in Relaytor. |
-| [`src/internal/chatapi/`](../src/internal/chatapi/) | Versioned local chat socket used by external clients. |
+| [`src/internal/circuitapi/`](../src/internal/circuitapi/) | Versioned local circuit primitive socket used by Relaytor and other local clients. |
 | [`src/internal/control/`](../src/internal/control/) | Request and reply types and a client for the local node socket. |
 | [`src/internal/wire/`](../src/internal/wire/) and [`src/internal/netpolicy/`](../src/internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
 | [`tests/testdata/`](../tests/testdata/) | Protocol, recovery, session, and native network tests. |
@@ -90,9 +90,9 @@ Relaytor maintains one sending path and two standby paths in each direction. It 
 
 ### Local circuit API
 
-Bettor serves API version **3** at `<node-data>/control/relaytor.sock`, in an owner-only directory with socket mode `0600`. Requests are bounded newline-delimited JSON. `status` reports node readiness. `primitive` opens one of `prepare`, `attach`, `directory-get`, `directory-put`, `inbox-get`, or `inbox-put`; subsequent `data` frames carry bounded base64 byte chunks. The `connected` event means a circuit is open, **not** that the remote contact has authenticated. Relaytor performs that authentication above the primitive stream.
+Bettor serves API version **3** at `<node-data>/control/circuits.sock`, in an owner-only directory with socket mode `0600`. Requests are bounded newline-delimited JSON. `status` reports node readiness. `primitive` opens one of `prepare`, `attach`, `directory-get`, `directory-put`, `inbox-get`, or `inbox-put`; subsequent `data` frames carry bounded base64 byte chunks. The `connected` event means a circuit is open, **not** that the remote contact has authenticated. Relaytor performs that authentication above the primitive stream.
 
-The API no longer serves contact-level `ring`, `invite`, `listen`, `join`, or `incoming` requests. Update Bettor and Signalator together and restart the Bettor worker. Older `bettor -relaytor-*` CLI commands report the migration to Signalator. Existing `relaytor.seed` files are retained; Relaytor reads them directly to preserve existing contact IDs.
+The API no longer serves contact-level `ring`, `invite`, `listen`, `join`, or `incoming` requests. Update Bettor and Signalator together and restart the Bettor worker. The socket path is now `control/circuits.sock`; custom `-socket` arguments must use that path. Older `bettor -relaytor-*` CLI commands report the migration to Signalator. Existing `relaytor.seed` files are retained; Relaytor reads them directly to preserve existing contact IDs.
 
 Test both repositories together from this checkout:
 

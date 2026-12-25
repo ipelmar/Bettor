@@ -76,11 +76,11 @@ func RunWorker(ctx context.Context, config WorkerConfig) error {
 		localNode.maintainRelayIdentity(ctx, config.RPCURL, WorkTicket{Peer: libp2pHost.ID(), Addr: advertisedAddress.String(), Exit: config.InternetExit, Service: config.Service != ""}, seeds, hash)
 	}})
 	defer control.Close()
-	stopRelaytor, err := localNode.startRelaytorAPI(ctx, config.DataDirectory)
+	stopCircuitAPI, err := localNode.startCircuitAPI(ctx, config.DataDirectory)
 	if err != nil {
-		return fmt.Errorf("start Relaytor API: %w", err)
+		return fmt.Errorf("start Bettor circuit API: %w", err)
 	}
-	defer stopRelaytor()
+	defer stopCircuitAPI()
 	log.Printf("bootstrap address %s/p2p/%s", advertisedAddress, libp2pHost.ID())
 	if config.Background {
 		return control.serve(filepath.Join(config.DataDirectory, "control", "node.sock"))

@@ -21,7 +21,7 @@ func (localNode *RelayNode) openCircuitPrimitive(ctx context.Context, request ci
 	if localNode.circuitHopCount() < 2 {
 		return nil, nil, errors.New("private circuits require at least two hops")
 	}
-	command := relaytorCommand{Mailbox: request.Mailbox, Handle: request.Handle, Record: request.Record}
+	command := circuitCommand{Mailbox: request.Mailbox, Handle: request.Handle, Record: request.Record}
 	switch request.Operation {
 	case "prepare":
 		command.Action = "prepare"
@@ -41,7 +41,7 @@ func (localNode *RelayNode) openCircuitPrimitive(ctx context.Context, request ci
 	default:
 		return nil, nil, errors.New("unsupported circuit primitive")
 	}
-	connection, destination, err := localNode.openRelaytorLeg(ctx, request.Destination, command)
+	connection, destination, err := localNode.openPrivateCircuit(ctx, request.Destination, command)
 	if err != nil {
 		return nil, nil, err
 	}

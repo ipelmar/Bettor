@@ -1,5 +1,5 @@
-// Package chatapi serves local Relaytor SDK clients over the Bettor socket.
-package chatapi
+// Package circuitapi serves local clients that request Bettor circuit primitives.
+package circuitapi
 
 import (
 	"bufio"
@@ -14,8 +14,6 @@ import (
 )
 
 const Version = 3
-const RawStreamVersion = Version
-const MaxMessage = 4096
 const MaxDataFrame = 24 << 10
 const maxRequestLine = 64 << 10
 const maxClients = 16
@@ -24,8 +22,6 @@ type Request struct {
 	Primitive json.RawMessage `json:"primitive,omitempty"`
 	Version   int             `json:"version"`
 	Action    string          `json:"action"`
-	Contact   string          `json:"contact,omitempty"`
-	Invite    string          `json:"invite,omitempty"`
 	Text      string          `json:"text,omitempty"`
 	Data      string          `json:"data,omitempty"`
 }
@@ -36,7 +32,6 @@ type Event struct {
 	Type     string          `json:"type"`
 	Contact  string          `json:"contact,omitempty"`
 	Invite   string          `json:"invite,omitempty"`
-	Peer     string          `json:"peer,omitempty"`
 	Text     string          `json:"text,omitempty"`
 	Data     string          `json:"data,omitempty"`
 	Ready    bool            `json:"ready,omitempty"`
@@ -104,7 +99,7 @@ func serveClient(parent context.Context, local net.Conn, backend Backend) {
 	}
 	local.SetReadDeadline(time.Time{})
 	var request Request
-	if json.Unmarshal(decoder.Bytes(), &request) != nil || request.Version != RawStreamVersion {
+	if json.Unmarshal(decoder.Bytes(), &request) != nil || request.Version != Version {
 		fail(errors.New("invalid Relaytor API request or unsupported version"))
 		return
 	}
@@ -134,7 +129,7 @@ func serveRawSession(ctx context.Context, cancel context.CancelFunc, decoder *bu
 		defer cancel()
 		for decoder.Scan() {
 			var frame Request
-			if json.Unmarshal(decoder.Bytes(), &frame) != nil || frame.Version != RawStreamVersion || frame.Action != "data" {
+			if json.Unmarshal(decoder.Bytes(), &frame) != nil || frame.Version != Version || frame.Action != "data" {
 				return
 			}
 			data, err := base64.RawURLEncoding.Strict().DecodeString(frame.Data)
@@ -149,7 +144,7 @@ func serveRawSession(ctx context.Context, cancel context.CancelFunc, decoder *bu
 		}
 	}()
 
-	if err := emit(Event{Type: "waiting", Text: "Building Relaytor circuit"}); err != nil {
+	if err := emit(Event{Type: "waiting", Text: "Building Bettor circuit"}); err != nil {
 		return
 	}
 	setup, stopSetup := context.WithTimeout(ctx, 3*time.Minute)

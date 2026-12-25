@@ -17,7 +17,7 @@ const relayProtocol = "/bettor/onion/2"
 type hopCommand struct {
 	Next        *WorkTicket
 	Destination string
-	Relaytor    *relaytorCommand `json:",omitempty"`
+	Relaytor    *circuitCommand `json:",omitempty"`
 }
 
 func (localNode *RelayNode) openRelayStream(ctx context.Context, identityRound *RelayIdentityRound, nextRelay WorkTicket) (net.Conn, error) {
@@ -80,7 +80,7 @@ func (localNode *RelayNode) handleRelayStream(identityRound *RelayIdentityRound,
 		if command.Next != nil || command.Destination != "" {
 			return errors.New("invalid Relaytor hop command")
 		}
-		return localNode.handleRelaytorCommand(identityRound, layer, *command.Relaytor)
+		return localNode.handleCircuitCommand(identityRound, layer, *command.Relaytor)
 	}
 	ctx, cancel := context.WithTimeout(identityRound.Context, 12*time.Second)
 	defer cancel()

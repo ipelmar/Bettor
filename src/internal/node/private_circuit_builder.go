@@ -9,11 +9,11 @@ import (
 	"time"
 )
 
-const relaytorCircuitSetupAttempts = 3
+const privateCircuitSetupAttempts = 3
 
-// openRelaytorLeg uses the regular nested TLS path builder. Only the final hop
+// openPrivateCircuit uses the regular nested TLS path builder. Only the final hop
 // receives the Relaytor command, even when the command addresses a DHT record.
-func (localNode *RelayNode) openRelaytorLeg(ctx context.Context, final *WorkTicket, command relaytorCommand) (net.Conn, WorkTicket, error) {
+func (localNode *RelayNode) openPrivateCircuit(ctx context.Context, final *WorkTicket, command circuitCommand) (net.Conn, WorkTicket, error) {
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 	hops := localNode.circuitHopCount()
@@ -39,7 +39,7 @@ func (localNode *RelayNode) openRelaytorLeg(ctx context.Context, final *WorkTick
 			}
 			if len(peers) >= required {
 				var lastError error
-				for range relaytorCircuitSetupAttempts {
+				for range privateCircuitSetupAttempts {
 					pathPool := append([]WorkTicket(nil), peers...)
 					for index := range required {
 						choice, err := rand.Int(rand.Reader, big.NewInt(int64(len(pathPool)-index)))
@@ -67,7 +67,7 @@ func (localNode *RelayNode) openRelaytorLeg(ctx context.Context, final *WorkTick
 					}
 				}
 				if lastError != nil {
-					return nil, WorkTicket{}, fmt.Errorf("Relaytor circuit setup failed after %d paths: %w", relaytorCircuitSetupAttempts, lastError)
+					return nil, WorkTicket{}, fmt.Errorf("Relaytor circuit setup failed after %d paths: %w", privateCircuitSetupAttempts, lastError)
 				}
 			}
 		}

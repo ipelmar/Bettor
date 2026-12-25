@@ -15,14 +15,14 @@ import (
 
 const maxPendingReceiveCircuits = 16
 
-type relaytorCommand struct {
+type circuitCommand struct {
 	Action  string
 	Mailbox string
 	Handle  [32]byte
 	Record  []byte
 }
 
-type relaytorDirectory struct{ routing.ValueStore }
+type directoryStore struct{ routing.ValueStore }
 
 type receiveRouteTable struct {
 	mu      sync.Mutex
@@ -76,7 +76,7 @@ func (table *receiveRouteTable) release(preparedCircuit *preparedReceiveCircuit)
 	close(preparedCircuit.done)
 }
 
-func (localNode *RelayNode) handleRelaytorCommand(identity *RelayIdentityRound, layer net.Conn, command relaytorCommand) error {
+func (localNode *RelayNode) handleCircuitCommand(identity *RelayIdentityRound, layer net.Conn, command circuitCommand) error {
 	if err := identity.Err(); err != nil {
 		return err
 	}

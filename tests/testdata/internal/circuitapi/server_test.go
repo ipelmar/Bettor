@@ -1,4 +1,4 @@
-package chatapi
+package circuitapi
 
 import (
 	"bufio"
@@ -37,7 +37,7 @@ func testRawSessionStreamsArbitraryBytes(t *testing.T, action string) {
 
 	encoder := json.NewEncoder(localClient)
 	decoder := json.NewDecoder(bufio.NewReader(localClient))
-	if err := encoder.Encode(Request{Version: RawStreamVersion, Action: action, Contact: "recipient"}); err != nil {
+	if err := encoder.Encode(Request{Version: Version, Action: action}); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{"waiting", "connected"} {
@@ -45,8 +45,8 @@ func testRawSessionStreamsArbitraryBytes(t *testing.T, action string) {
 		if err := decoder.Decode(&event); err != nil {
 			t.Fatal(err)
 		}
-		if event.Version != RawStreamVersion || event.Type != expected {
-			t.Fatalf("event = %+v, want v%d %s", event, RawStreamVersion, expected)
+		if event.Version != Version || event.Type != expected {
+			t.Fatalf("event = %+v, want v%d %s", event, Version, expected)
 		}
 	}
 
@@ -56,7 +56,7 @@ func testRawSessionStreamsArbitraryBytes(t *testing.T, action string) {
 	}
 	payload[0], payload[1], payload[2], payload[3] = 0x00, 0xff, '\n', 'a'
 	if err := encoder.Encode(Request{
-		Version: RawStreamVersion,
+		Version: Version,
 		Action:  "data",
 		Data:    base64.RawURLEncoding.EncodeToString(payload),
 	}); err != nil {
