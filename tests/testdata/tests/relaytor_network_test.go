@@ -107,7 +107,7 @@ func TestRelaytorLibraryPreparedRoutesAndRecovery(t *testing.T) {
 	defer cancel()
 	alice, bob, _, directories := relaytorTestNetwork(t, ctx)
 	aliceSocket, bobSocket := startChatTestSocket(t, ctx, alice), startChatTestSocket(t, ctx, bob)
-	command := exec.CommandContext(ctx, "go", "test", "-race", "./src/relaytor", "-run", "^TestBettorPreparedRoutesAndRecovery$", "-count=1", "-v")
+	command := exec.CommandContext(ctx, "./scripts/test.sh", "-run", "^TestBettorPreparedRoutesAndRecovery$", "-count=1", "-v")
 	command.Dir = sourceDirectory
 	command.Env = append(os.Environ(), "RELAYTOR_TEST_ALICE_SOCKET="+aliceSocket, "RELAYTOR_TEST_BOB_SOCKET="+bobSocket)
 	output, err := command.CombinedOutput()

@@ -7,4 +7,7 @@ if [[ ${BETTOR_TEST_RANDOMX:-} == 1 ]]; then
         export LD_LIBRARY_PATH="$libdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
     fi
 fi
-exec go test -race -mod=mod -buildvcs=false "$@" ./...
+overlay_file=$(mktemp)
+trap 'rm -f "$overlay_file"' EXIT
+python3 scripts/test_overlay.py "$overlay_file"
+go test -race -mod=mod -buildvcs=false -overlay "$overlay_file" "$@" ./...

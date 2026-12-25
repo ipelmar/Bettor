@@ -31,14 +31,14 @@ The installer checks RandomX against a known hash. If needed, it builds the pinn
 | [`src/internal/chatapi/`](../src/internal/chatapi/) | Versioned local chat socket used by external clients. |
 | [`src/internal/control/`](../src/internal/control/) | Request and reply types and a client for the local node socket. |
 | [`src/internal/wire/`](../src/internal/wire/) and [`src/internal/netpolicy/`](../src/internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
-| [`src/tests/`](../src/tests/) | Protocol, recovery, session, and native network tests. |
+| [`tests/testdata/`](../tests/testdata/) | Protocol, recovery, session, and native network tests. |
 | [`scripts/`](../scripts/) | Build, install, and test entry points. |
 
 The CLI passes a worker configuration into the node package. The dashboard communicates with a running worker through the local control socket. Tests import the internal packages and use the normal protocol handlers with simulated transports or fixtures. The tests live under `src/` so they can import `src/internal/` under Go’s internal package rule. All packages share the root Go module.
 
 ## Build and test
 
-Run `go test ./...` for the standard Go checks. The scripts locate the repository from their own paths.
+Run `./scripts/test.sh` for the full suite. It maps files from `tests/testdata/` into their Go packages with a temporary overlay, so `go test ./...` alone does not run those tests. The script locates the repository from its own path.
 
 | Command | Result |
 | --- | --- |
