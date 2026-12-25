@@ -42,10 +42,10 @@ func startChatTestSocket(t *testing.T, parent context.Context, relay *node.Relay
 	return socket
 }
 
-func TestSignalatorCLIOverRelaytor(t *testing.T) {
-	binary := os.Getenv("BETTOR_TEST_SIGNALATOR")
+func TestRoutorCLIOverRelaytor(t *testing.T) {
+	binary := os.Getenv("BETTOR_TEST_ROUTor")
 	if binary == "" {
-		t.Skip("set BETTOR_TEST_SIGNALATOR to the Signalator binary")
+		t.Skip("set BETTOR_TEST_ROUTor to the Routor binary")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
@@ -57,12 +57,12 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 	}
 	id, err := command(bobSocket, "id").CombinedOutput()
 	if err != nil {
-		t.Fatalf("Signalator id: %v, %s", err, id)
+		t.Fatalf("Routor id: %v, %s", err, id)
 	}
 	inviteFile := filepath.Join(t.TempDir(), "invite")
 	output, err := command(aliceSocket, "invite", strings.TrimSpace(string(id)), inviteFile).CombinedOutput()
 	if err != nil {
-		t.Fatalf("Signalator invite: %v, %s", err, output)
+		t.Fatalf("Routor invite: %v, %s", err, output)
 	}
 
 	type process struct {
@@ -102,21 +102,21 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 			}
 			seen.WriteString(line + "\n")
 		}
-		t.Fatalf("Signalator never printed %q: %s (%v)", fragment, seen.String(), scanner.Err())
+		t.Fatalf("Routor never printed %q: %s (%v)", fragment, seen.String(), scanner.Err())
 	}
 	sender := start(aliceSocket, "listen", inviteFile)
 	waitLine(sender.status, "Preparing encrypted receive routes")
 	recipient := start(bobSocket, "join", inviteFile)
 	waitLine(recipient.status, "Connected to")
 	waitLine(sender.status, "Connected to")
-	if _, err := io.WriteString(sender.input, "Hello from Signalator Alice\n"); err != nil {
+	if _, err := io.WriteString(sender.input, "Hello from Routor Alice\n"); err != nil {
 		t.Fatal(err)
 	}
-	waitLine(recipient.output, "peer> Hello from Signalator Alice")
-	if _, err := io.WriteString(recipient.input, "Hello from Signalator Bob\n"); err != nil {
+	waitLine(recipient.output, "peer> Hello from Routor Alice")
+	if _, err := io.WriteString(recipient.input, "Hello from Routor Bob\n"); err != nil {
 		t.Fatal(err)
 	}
-	waitLine(sender.output, "peer> Hello from Signalator Bob")
+	waitLine(sender.output, "peer> Hello from Routor Bob")
 	if _, err := io.WriteString(sender.input, "/quit\n"); err != nil {
 		t.Fatal(err)
 	}
@@ -131,7 +131,7 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 	waitLine(ringer.status, "Incoming call published")
 	incomingOutput, err := command(bobSocket, "incoming").CombinedOutput()
 	if err != nil {
-		t.Fatalf("Signalator incoming: %v, %s", err, incomingOutput)
+		t.Fatalf("Routor incoming: %v, %s", err, incomingOutput)
 	}
 	var incomingInvite string
 	for _, line := range strings.Split(string(incomingOutput), "\n") {
@@ -141,7 +141,7 @@ func TestSignalatorCLIOverRelaytor(t *testing.T) {
 		}
 	}
 	if incomingInvite == "" {
-		t.Fatalf("Signalator did not find the DHT inbox call: %s", incomingOutput)
+		t.Fatalf("Routor did not find the DHT inbox call: %s", incomingOutput)
 	}
 	incomingFile := filepath.Join(t.TempDir(), "incoming.invite")
 	if err := os.WriteFile(incomingFile, []byte(incomingInvite+"\n"), 0600); err != nil {

@@ -80,7 +80,7 @@ The application sends its destination host and TCP port in the SOCKS handshake. 
 
 ## Relaytor private contacts
 
-[Relaytor](https://github.com/ipelmar/Relaytor) owns contact identities, encrypted invitations, end-to-end TLS, session framing, and recovery. [Signalator](https://github.com/ipelmar/Signalator) uses its Go API for chat. Bettor supplies onion circuits and directory operations; it does not read contact keys or terminate the contact TLS session.
+[Relaytor](https://github.com/ipelmar/Relaytor) owns contact identities, encrypted invitations, end-to-end TLS, session framing, and recovery. [Routor](https://github.com/ipelmar/Routor) uses its Go API for chat. Bettor supplies onion circuits and directory operations; it does not read contact keys or terminate the contact TLS session.
 
 Each endpoint prepares three receive circuits. The terminal relay reserves a random, one-use capability that forwards an attachment back through the prepared chain. Relaytor publishes an encrypted, signed descriptor containing that relay's ticket and capability in a temporary DHT mailbox. The other endpoint looks it up through a Bettor circuit, builds an outgoing circuit to the entry, and presents the capability. Traffic then follows the sender's outgoing circuit and the recipient's prepared receive chain. Both endpoints repeat this in the opposite direction.
 
@@ -92,7 +92,7 @@ Relaytor maintains one sending path and two standby paths in each direction. It 
 
 Bettor serves API version **3** at `<node-data>/control/circuits.sock`, in an owner-only directory with socket mode `0600`. Requests are bounded newline-delimited JSON. `status` reports node readiness. `primitive` opens one of `prepare`, `attach`, `directory-get`, `directory-put`, `inbox-get`, or `inbox-put`; subsequent `data` frames carry bounded base64 byte chunks. The `connected` event means a circuit is open, **not** that the remote contact has authenticated. Relaytor performs that authentication above the primitive stream.
 
-The API no longer serves contact-level `ring`, `invite`, `listen`, `join`, or `incoming` requests. Update Bettor and Signalator together and restart the Bettor worker. The socket path is now `control/circuits.sock`; custom `-socket` arguments must use that path. Older `bettor -relaytor-*` CLI commands report the migration to Signalator. Existing `relaytor.seed` files are retained; Relaytor reads them directly to preserve existing contact IDs.
+The API no longer serves contact-level `ring`, `invite`, `listen`, `join`, or `incoming` requests. Update Bettor and Routor together and restart the Bettor worker. The socket path is now `control/circuits.sock`; custom `-socket` arguments must use that path. Older `bettor -relaytor-*` CLI commands report the migration to Routor. Existing `relaytor.seed` files are retained; Relaytor reads them directly to preserve existing contact IDs.
 
 Test both repositories together from this checkout:
 
@@ -100,7 +100,7 @@ Test both repositories together from this checkout:
 BETTOR_TEST_RELAYTOR_DIR=../Relaytor ./scripts/test.sh -run TestRelaytorLibraryPreparedRoutesAndRecovery
 ```
 
-The fixture runs real Kademlia over simulated libp2p links. The Relaytor test forces partial and complete path loss, verifies ordered binary delivery and standby replenishment, and rejects reuse of a consumed capability. Signalator's CLI integration test also exercises private invites and DHT calls.
+The fixture runs real Kademlia over simulated libp2p links. The Relaytor test forces partial and complete path loss, verifies ordered binary delivery and standby replenishment, and rejects reuse of a consumed capability. Routor's CLI integration test also exercises private invites and DHT calls.
 
 ## Connection recovery
 
