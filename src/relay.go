@@ -27,7 +27,11 @@ func (localNode *relayNode) openRelayStream(ctx context.Context, identityRound *
 	if err != nil {
 		return nil, err
 	}
-	stream.SetDeadline(time.Now().Add(20 * time.Second))
+	deadline := time.Now().Add(20 * time.Second)
+	if setupDeadline, ok := ctx.Deadline(); ok && setupDeadline.Before(deadline) {
+		deadline = setupDeadline
+	}
+	stream.SetDeadline(deadline)
 	if err := wire.WriteFrame(stream, identityRound.self); err != nil {
 		stream.Reset()
 		return nil, err
@@ -73,6 +77,9 @@ func (localNode *relayNode) handleRelayStream(identityRound *relayIdentityRound,
 	}
 	ctx, cancel := context.WithTimeout(identityRound.Context, 12*time.Second)
 	defer cancel()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	var next net.Conn
 	var err error
 	switch {
@@ -92,7 +99,7 @@ func (localNode *relayNode) handleRelayStream(identityRound *relayIdentityRound,
 		return err
 	}
 	defer next.Close()
-	stop := context.AfterFunc(identityRound.Context, func() { next.Close() })
+	stop := context.AfterFunc(identityRound.circuitContext(), func() { next.Close() })
 	defer stop()
 	if err = wire.WriteFrame(layer, true); err != nil {
 		return err

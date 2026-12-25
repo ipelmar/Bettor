@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
 	"time"
 
 	"bettor/src/internal/wire"
+	"github.com/libp2p/go-libp2p/core/peer"
 )
 
 const defaultHops = 3
@@ -56,16 +58,54 @@ func selectCircuitPath(near []workTicket, service bool, hops int) ([]workTicket,
 	}
 	return nil, errors.New("no verified exit supports this destination")
 }
-func (localNode *relayNode) openCircuit(identityRound *relayIdentityRound, destination string) (net.Conn, error) {
-	path, err := selectCircuitPath(identityRound.closestRelayTickets(identityRound.self.routingID()), destination == "service.bettor:80", localNode.circuitHopCount())
-	if err != nil {
-		return nil, err
-	}
-	ctx, cancel := context.WithTimeout(identityRound.Context, 30*time.Second)
+
+const circuitSetupAttempts = 3
+
+func (localNode *relayNode) openCircuit(ctx context.Context, identityRound *relayIdentityRound, destination string) (net.Conn, error) {
+	setupContext, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
+	stopOnRollover := context.AfterFunc(identityRound.Context, cancel)
+	defer stopOnRollover()
+	peers := identityRound.closestRelayTickets(identityRound.self.routingID())
+	serviceDestination := destination == "service.bettor:80"
+	hops := localNode.circuitHopCount()
+	candidates := peers
+	var lastError error
+	for range circuitSetupAttempts {
+		if err := setupContext.Err(); err != nil {
+			return nil, err
+		}
+		path, err := selectCircuitPath(candidates, serviceDestination, hops)
+		if err != nil {
+			if lastError == nil {
+				return nil, err
+			}
+			// The topology may have only one eligible exit or exactly enough
+			// relays. Allow a transient failure to recover on the original pool.
+			candidates = peers
+			path, err = selectCircuitPath(candidates, serviceDestination, hops)
+			if err != nil {
+				return nil, err
+			}
+		}
+		attemptContext, cancelAttempt := context.WithTimeout(setupContext, 10*time.Second)
+		connection, suspect, err := localNode.buildCircuit(attemptContext, identityRound, destination, path)
+		cancelAttempt()
+		if err == nil {
+			return connection, nil
+		}
+		lastError = err
+		candidates = slices.DeleteFunc(slices.Clone(candidates), func(ticket workTicket) bool {
+			return ticket.Peer == suspect
+		})
+	}
+	return nil, fmt.Errorf("circuit setup failed after %d attempts: %w", circuitSetupAttempts, lastError)
+}
+
+func (localNode *relayNode) buildCircuit(ctx context.Context, identityRound *relayIdentityRound, destination string, path []workTicket) (net.Conn, peer.ID, error) {
 	first, err := localNode.openRelayStream(ctx, identityRound, path[0])
 	if err != nil {
-		return nil, err
+		return nil, path[0].Peer, err
 	}
 	circuitReady := false
 	defer func() {
@@ -75,28 +115,43 @@ func (localNode *relayNode) openCircuit(identityRound *relayIdentityRound, desti
 	}()
 	deadline, _ := ctx.Deadline()
 	first.SetDeadline(deadline)
+	setupInterrupted := make(chan struct{})
+	interruptSetup := context.AfterFunc(ctx, func() {
+		first.SetDeadline(time.Now())
+		close(setupInterrupted)
+	})
+	defer interruptSetup()
 	conn := first
 	for index, relayTicket := range path {
 		conn, err = openAuthenticatedTLSLayer(ctx, conn, relayTicket)
 		if err != nil {
-			return nil, err
+			return nil, relayTicket.Peer, err
 		}
 		command := hopCommand{Destination: destination}
+		suspect := relayTicket.Peer
 		if index+1 < len(path) {
 			command = hopCommand{Next: &path[index+1]}
+			suspect = command.Next.Peer
 		}
-		if err = wire.WriteFrame(conn, command); err != nil {
-			return nil, err
+		if err := wire.WriteFrame(conn, command); err != nil {
+			return nil, relayTicket.Peer, err
 		}
 		var ready bool
-		if err = wire.ReadFrame(conn, &ready); err != nil {
-			return nil, err
+		if err := wire.ReadFrame(conn, &ready); err != nil {
+			return nil, suspect, err
 		}
 		if !ready {
-			return nil, errors.New("relay refused")
+			return nil, suspect, errors.New("relay refused")
 		}
+	}
+	if !interruptSetup() {
+		<-setupInterrupted
+		return nil, path[len(path)-1].Peer, ctx.Err()
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, path[len(path)-1].Peer, err
 	}
 	first.SetDeadline(time.Time{})
 	circuitReady = true
-	return &wire.CellConn{Conn: conn}, nil
+	return &wire.CellConn{Conn: conn}, "", nil
 }

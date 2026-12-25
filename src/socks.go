@@ -81,7 +81,7 @@ func (localNode *relayNode) serveSOCKS(ctx context.Context, clientConnection net
 		clientConnection.Write(response)
 		return
 	}
-	conn, err := localNode.openCircuit(identityRound, destination)
+	conn, err := localNode.openCircuit(ctx, identityRound, destination)
 	if err != nil {
 		localNode.traffic.Store(err.Error())
 		clientConnection.Write(response)
@@ -91,7 +91,7 @@ func (localNode *relayNode) serveSOCKS(ctx context.Context, clientConnection net
 	stopProxy := context.AfterFunc(ctx, func() { conn.Close() })
 	defer stopProxy()
 	localNode.traffic.Store("Circuit connected")
-	stop := context.AfterFunc(identityRound.Context, func() { clientConnection.Close(); conn.Close() })
+	stop := context.AfterFunc(identityRound.circuitContext(), func() { clientConnection.Close(); conn.Close() })
 	defer stop()
 	response[1] = 0
 	if _, err = clientConnection.Write(response); err != nil {

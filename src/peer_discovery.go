@@ -37,7 +37,7 @@ func (localNode *relayNode) handleAuthenticatedStream(stream network.Stream, han
 		stream.Reset()
 		return
 	}
-	stop := context.AfterFunc(identityRound.Context, func() { stream.Reset() })
+	stop := context.AfterFunc(identityRound.circuitContext(), func() { stream.Reset() })
 	defer stop()
 	stream.SetDeadline(time.Now().Add(20 * time.Second))
 	if err := handler(identityRound, stream); err != nil {

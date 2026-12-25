@@ -14,13 +14,21 @@ const maxLookupPeers = 50
 
 type relayIdentityRound struct {
 	context.Context
-	cancel context.CancelFunc
-	anchor workAnchor
-	self   workTicket
-	hash   workHashFunction
-	mu     sync.Mutex
-	window map[[32]byte]workAnchor
-	peers  map[peer.ID]workTicket
+	cancel         context.CancelFunc
+	trafficContext context.Context
+	anchor         workAnchor
+	self           workTicket
+	hash           workHashFunction
+	mu             sync.Mutex
+	window         map[[32]byte]workAnchor
+	peers          map[peer.ID]workTicket
+}
+
+func (identityRound *relayIdentityRound) circuitContext() context.Context {
+	if identityRound.trafficContext != nil {
+		return identityRound.trafficContext
+	}
+	return identityRound.Context
 }
 
 func xorDistance(firstDistance, secondDistance [32]byte) (distance [32]byte) {

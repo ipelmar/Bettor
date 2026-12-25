@@ -74,6 +74,12 @@ curl --noproxy '' --socks5-hostname 127.0.0.1:1080 https://example.com/
 
 The application sends its destination host and TCP port in the SOCKS handshake. Only applications configured to use the proxy route through Bettor. The web exit policy permits public ports 80 and 443. A circuit needs one distinct verified neighbor per hop, including a suitable exit. With one hop the client connects directly to the exit. For headless startup, pass `-hops N`; in line mode use `h N`.
 
+## Connection recovery
+
+Before a SOCKS CONNECT succeeds, Bettor tries up to three circuit setups within a shared 30-second budget. It prefers a different route after a failure when enough verified peers are available. An application must reconnect if its established circuit loses a relay.
+
+Bettor starts renewing its ticket after 15 blocks and keeps using its current valid ticket while the replacement is mined. Renewing or naturally expiring a ticket leaves established circuits open. New connections need a valid ticket. If header polling fails, Bettor uses its last accepted header window for up to 90 seconds from the first failed poll. When that window expires, or a successful poll shows the active anchor was reorganized out of the chain, Bettor suspends participation and closes its circuits. It resumes automatically after headers and a valid ticket become available.
+
 ## Four-node walkthrough
 
 Use separate terminals with the installed CLI on PATH. Start a local HTTP service and the first relay. Each invocation of Bettor stays in the foreground.
@@ -107,7 +113,7 @@ For nodes on different machines, use reachable listening addresses or supply an 
 
 ## Identity and routing rules
 
-1. Every 15 seconds, read the latest 30 canonical mainnet headers from the synced daemon. Mine on the newest header and accept a ticket for any header in that window. At tip H, heights H−29 through H are eligible. Each anchor uses its corresponding Monero seed. Drop orphaned or expired peer tickets on refresh. When the local anchor leaves the window, retire its circuits and mine a new ticket. A failed header poll suspends participation.
+1. Every 15 seconds, read the latest 30 canonical mainnet headers from the synced daemon. Mine on the newest header and accept a ticket for any header in that window. At tip H, heights H−29 through H are eligible. Each anchor uses its corresponding Monero seed. Drop orphaned or expired peer tickets on refresh. Start mining a replacement while the current ticket is still valid. See [Connection recovery](#connection-recovery) for how circuit setup, outages, and ticket rollover are handled.
 2. Use the shared overlay difficulty of 60,000. This targets ten minutes on average at an illustrative 100 RandomX hashes/second. Run `bettor -benchmark-mining` to measure your machine. All relays must upgrade together from the earlier Monero-relative rule. Interpret the RandomX digest as a little-endian integer and accept it through `floor((2^256 - 1) / overlay_difficulty)`, inclusive. The key is the block hash at Monero's seed height for the anchor. The mining input commits to the anchor, libp2p identity, advertised address, relay capabilities, ephemeral BLS key and nonce. These are overlay work tickets, so they cannot be submitted as Monero blocks. [Monero seed-height implementation](https://github.com/monero-project/monero/blob/master/src/crypto/rx-slow-hash.c)
 3. Sign the successful work transcript with BLS12-381 and hash the compressed signature with SHA-256 to get the 256-bit routing ID. This implements the requested signature-derived identity using a unique BLS signature. The transport key separately signs the proof so third parties can verify ownership of referrals. Verify the owner signature, BLS proof, anchor, work and target before adding a new ticket. [blst](https://github.com/supranational/blst)
 4. Exchange bounded FIND requests over authenticated libp2p streams. Iteratively query the known peers closest by XOR distance to the local epoch ID. Each response contains up to 50 verified neighbors. The network view depends on the bootstrap peers and their referrals.
