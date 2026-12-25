@@ -12,20 +12,20 @@ import (
 )
 
 type RelayNode struct {
-	chainSource atomic.Value
-	directory   atomic.Pointer[relaytorDirectory]
-	meetings    meetingTable
-	hops        atomic.Int32
-	traffic     atomic.Value
-	dial        func(context.Context, string, string) (net.Conn, error)
-	host        host.Host
-	phase       atomic.Value
-	candidates  chan peer.AddrInfo
-	active      atomic.Pointer[RelayIdentityRound]
-	cert        tls.Certificate
-	slots       chan struct{}
-	service     string
-	internet    bool
+	chainSource     atomic.Value
+	directory       atomic.Pointer[relaytorDirectory]
+	receiveCircuits receiveRouteTable
+	hops            atomic.Int32
+	traffic         atomic.Value
+	dial            func(context.Context, string, string) (net.Conn, error)
+	host            host.Host
+	phase           atomic.Value
+	candidates      chan peer.AddrInfo
+	active          atomic.Pointer[RelayIdentityRound]
+	cert            tls.Certificate
+	slots           chan struct{}
+	service         string
+	internet        bool
 }
 
 // Config binds a relay to its transport and local service. A nil Dial uses TCP.

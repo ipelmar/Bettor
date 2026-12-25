@@ -11,7 +11,7 @@ Bettor is an experimental Go onion-routing network inspired by Tor. It uses proo
 - **Proof-of-work relay admission.** Relays mine RandomX tickets tied to recent Monero blocks. Other nodes verify a ticket before accepting the relay.
 - **Peer discovery.** libp2p Kademlia and LAN discovery find candidate peers. A bootstrap address connects nodes across networks.
 - **Onion circuits.** The client builds a circuit through distinct verified relays and adds a TLS layer for each hop. The dashboard lets you choose the hop count.
-- **Relaytor private contacts.** Call a Bettor contact by ID through an encrypted DHT inbox, or use a private invite. Calls connect two independently built circuits at a meeting relay.
+- **Relaytor primitives.** Prepared receive circuits, one-use capabilities, and directory operations let the separate Relaytor library build private contact sessions with standby paths and recovery.
 - **SOCKS5 proxy.** Applications can connect to an internal test service or use a relay with public web exits enabled.
 - **Connection recovery.** Bettor retries failed circuit setup and keeps established connections open during routine ticket renewal and brief header outages.
 - **Terminal dashboard.** Toggle mining, relay visibility, and the proxy. Leave with **Q** while enabled services continue in the background.

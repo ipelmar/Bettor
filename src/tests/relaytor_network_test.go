@@ -5,16 +5,15 @@ package tests
 import (
 	"bytes"
 	"context"
-	"io"
-	"net"
 	"os"
+	"os/exec"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"bettor/src/internal/directoryrecords"
 	"bettor/src/internal/node"
 	"bettor/src/internal/randomx"
-	"bettor/src/internal/relaytor"
 	dht "github.com/libp2p/go-libp2p-kad-dht"
 	"github.com/libp2p/go-libp2p/core/routing"
 	mocknet "github.com/libp2p/go-libp2p/p2p/net/mock"
@@ -63,8 +62,8 @@ func relaytorTestNetwork(t *testing.T, ctx context.Context) (*node.RelayNode, *n
 		})
 		relays[index] = relay
 		table, err := dht.New(ctx, relay.Host(), dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer),
-			dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}),
-			dht.NamespacedValidator(relaytor.InboxNamespace, relaytor.InboxValidator{}))
+			dht.NamespacedValidator(directoryrecords.Namespace, directoryrecords.Validator{}),
+			dht.NamespacedValidator(directoryrecords.InboxNamespace, directoryrecords.InboxValidator{}))
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -99,86 +98,24 @@ func relaytorTestNetwork(t *testing.T, ctx context.Context) (*node.RelayNode, *n
 	return alice, bob, tables, relayDirectories
 }
 
-func TestRelaytorCircuitsPublishAndLookupOverKademlia(t *testing.T) {
-	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+func TestRelaytorLibraryPreparedRoutesAndRecovery(t *testing.T) {
+	sourceDirectory := os.Getenv("BETTOR_TEST_RELAYTOR_DIR")
+	if sourceDirectory == "" {
+		t.Skip("set BETTOR_TEST_RELAYTOR_DIR to the Relaytor checkout")
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Second)
 	defer cancel()
-	alice, bob, tables, relayDirectories := relaytorTestNetwork(t, ctx)
-	aliceKey, bobKey := newContactKey(t), newContactKey(t)
-	invite, err := relaytor.NewInvite(relaytor.ContactForKey(aliceKey), relaytor.ContactForKey(bobKey))
+	alice, bob, _, directories := relaytorTestNetwork(t, ctx)
+	aliceSocket, bobSocket := startChatTestSocket(t, ctx, alice), startChatTestSocket(t, ctx, bob)
+	command := exec.CommandContext(ctx, "go", "test", "-race", "./src/relaytor", "-run", "^TestBettorPreparedRoutesAndRecovery$", "-count=1", "-v")
+	command.Dir = sourceDirectory
+	command.Env = append(os.Environ(), "RELAYTOR_TEST_ALICE_SOCKET="+aliceSocket, "RELAYTOR_TEST_BOB_SOCKET="+bobSocket)
+	output, err := command.CombinedOutput()
 	if err != nil {
-		t.Fatal(err)
+		t.Fatalf("Relaytor integration: %v\n%s", err, output)
 	}
-	bobSession := node.RelaytorSession{Invite: invite, PrivateKey: bobKey}
-	if _, err := bob.OpenRelaytorSession(ctx, node.RelaytorSession{Invite: invite, PrivateKey: aliceKey}); err == nil {
-		t.Fatal("accepted the wrong role or contact key")
-	}
-	published := make(chan struct{})
-	type result struct {
-		connection net.Conn
-		err        error
-	}
-	aliceResult := make(chan result, 1)
-	go func() {
-		conn, err := alice.OpenRelaytorSession(ctx, node.RelaytorSession{
-			Invite: invite, PrivateKey: aliceKey, Listen: true, OnPublished: func() { close(published) },
-		})
-		aliceResult <- result{conn, err}
-	}()
-	select {
-	case <-published:
-	case outcome := <-aliceResult:
-		t.Fatalf("publication failed: %v", outcome.err)
-	case <-ctx.Done():
-		t.Fatal(ctx.Err())
-	}
-	writer := -1
-	for index := range relayDirectories {
-		if relayDirectories[index].writes.Load() > 0 {
-			writer = index
-		}
-	}
-	if writer < 0 || relayDirectories[writer].writes.Load() != 1 || relayDirectories[1-writer].writes.Load() != 0 {
-		t.Fatal("offer was not published by exactly one terminal relay")
-	}
-	replicated, err := tables[1-writer].GetValue(ctx, invite.Mailbox(), routing.Offline)
-	if err != nil || !bytes.Equal(replicated, relayDirectories[writer].record.Load().([]byte)) {
-		t.Fatalf("real Kademlia did not replicate the encrypted offer: %v", err)
-	}
-
-	bobConnection, err := bob.OpenRelaytorSession(ctx, bobSession)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer bobConnection.Close()
-	outcome := <-aliceResult
-	if outcome.err != nil {
-		t.Fatal(outcome.err)
-	}
-	defer outcome.connection.Close()
-	if relayDirectories[0].reads.Load()+relayDirectories[1].reads.Load() == 0 {
-		t.Fatal("recipient lookup did not go through a terminal relay")
-	}
-	if len(alice.Host().Network().ConnsToPeer(bob.Host().ID())) != 0 || len(bob.Host().Network().ConnsToPeer(alice.Host().ID())) != 0 {
-		t.Fatal("Relaytor opened a direct sender-to-recipient connection")
-	}
-	for _, direction := range []struct {
-		sender, receiver net.Conn
-		message          string
-	}{
-		{outcome.connection, bobConnection, "Alice to Bob"},
-		{bobConnection, outcome.connection, "Bob to Alice"},
-	} {
-		direction.sender.SetWriteDeadline(time.Now().Add(3 * time.Second))
-		direction.receiver.SetReadDeadline(time.Now().Add(3 * time.Second))
-		if _, err := io.WriteString(direction.sender, direction.message); err != nil {
-			t.Fatal(err)
-		}
-		payload := make([]byte, len(direction.message))
-		if _, err := io.ReadFull(direction.receiver, payload); err != nil || string(payload) != direction.message {
-			t.Fatalf("end-to-end message = %q, %v", payload, err)
-		}
-	}
-	if _, err := bob.OpenRelaytorSession(ctx, bobSession); err == nil {
-		t.Fatal("the meeting relay accepted a previously used nickname")
+	t.Log(string(output))
+	if directories[0].writes.Load()+directories[1].writes.Load() == 0 || directories[0].reads.Load()+directories[1].reads.Load() == 0 {
+		t.Fatal("session did not use terminal-relay DHT operations")
 	}
 }

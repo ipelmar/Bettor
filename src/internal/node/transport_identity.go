@@ -11,11 +11,6 @@ func loadOrCreateTransportKey(dataDirectory string) (ed25519.PrivateKey, error) 
 	return loadOrCreateKey(dataDirectory, "transport.seed")
 }
 
-// LoadRelaytorKey keeps the contact identity separate from the libp2p identity.
-func LoadRelaytorKey(dataDirectory string) (ed25519.PrivateKey, error) {
-	return loadOrCreateKey(dataDirectory, "relaytor.seed")
-}
-
 func loadOrCreateKey(dataDirectory, filename string) (ed25519.PrivateKey, error) {
 	if err := os.MkdirAll(dataDirectory, 0700); err != nil {
 		return nil, err

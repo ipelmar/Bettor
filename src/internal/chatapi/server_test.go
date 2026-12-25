@@ -13,6 +13,11 @@ import (
 )
 
 func TestRawSessionStreamsArbitraryBytes(t *testing.T) {
+	for _, action := range []string{"primitive"} {
+		t.Run(action, func(t *testing.T) { testRawSessionStreamsArbitraryBytes(t, action) })
+	}
+}
+func testRawSessionStreamsArbitraryBytes(t *testing.T, action string) {
 	localServer, localClient := net.Pipe()
 	remoteServer, remoteClient := net.Pipe()
 	defer localClient.Close()
@@ -20,8 +25,8 @@ func TestRawSessionStreamsArbitraryBytes(t *testing.T) {
 
 	backend := Backend{
 		Ready: func() bool { return true },
-		Ring: func(context.Context, string, func(string)) (net.Conn, string, error) {
-			return remoteServer, "remote-contact", nil
+		Primitive: func(context.Context, json.RawMessage) (net.Conn, json.RawMessage, error) {
+			return remoteServer, json.RawMessage(`{"relay":"test"}`), nil
 		},
 	}
 	serverDone := make(chan struct{})
@@ -32,7 +37,7 @@ func TestRawSessionStreamsArbitraryBytes(t *testing.T) {
 
 	encoder := json.NewEncoder(localClient)
 	decoder := json.NewDecoder(bufio.NewReader(localClient))
-	if err := encoder.Encode(Request{Version: RawStreamVersion, Action: "ring", Contact: "recipient"}); err != nil {
+	if err := encoder.Encode(Request{Version: RawStreamVersion, Action: action, Contact: "recipient"}); err != nil {
 		t.Fatal(err)
 	}
 	for _, expected := range []string{"waiting", "connected"} {

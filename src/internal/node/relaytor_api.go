@@ -2,6 +2,7 @@ package node
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -11,75 +12,20 @@ import (
 	"time"
 
 	"bettor/src/internal/chatapi"
-	"bettor/src/internal/relaytor"
 )
 
 func (localNode *RelayNode) relaytorBackend(dataDirectory string) (chatapi.Backend, error) {
-	key, err := LoadRelaytorKey(dataDirectory)
-	if err != nil {
-		return chatapi.Backend{}, err
-	}
-	identity := relaytor.ContactForKey(key)
 	return chatapi.Backend{
-		Contact: identity.String(),
 		Ready: func() bool {
 			round := localNode.ActiveIdentity()
-			return round != nil && round.Err() == nil && localNode.circuitHopCount() >= 2 &&
-				round.VerifiedPeerCount() >= localNode.circuitHopCount()
+			return round != nil && round.Err() == nil && localNode.circuitHopCount() >= 2 && round.VerifiedPeerCount() >= localNode.circuitHopCount()
 		},
-		Invite: func(contact string) (string, error) {
-			recipient, err := relaytor.ParseContactID(contact)
-			if err != nil {
-				return "", err
+		Primitive: func(ctx context.Context, encoded json.RawMessage) (net.Conn, json.RawMessage, error) {
+			var request circuitPrimitiveRequest
+			if err := json.Unmarshal(encoded, &request); err != nil {
+				return nil, nil, err
 			}
-			invite, err := relaytor.NewInvite(identity, recipient)
-			if err != nil {
-				return "", err
-			}
-			return invite.Encode(), nil
-		},
-		Open: func(ctx context.Context, action, encoded string, notify func(string)) (net.Conn, string, error) {
-			invite, err := relaytor.ParseInvite(encoded)
-			if err != nil {
-				return nil, "", err
-			}
-			listen := action == "listen"
-			peer := invite.Sender
-			if listen {
-				peer = invite.Recipient
-			}
-			connection, err := localNode.OpenRelaytorSession(ctx, RelaytorSession{
-				Invite: invite, PrivateKey: key, Listen: listen,
-				OnPublished:  func() { notify("Offer published through Bettor") },
-				OnOfferFound: func() { notify("Contact offer found") },
-			})
-			return connection, peer.String(), err
-		},
-		Ring: func(ctx context.Context, contact string, notify func(string)) (net.Conn, string, error) {
-			recipient, err := relaytor.ParseContactID(contact)
-			if err != nil {
-				return nil, "", err
-			}
-			invite, err := relaytor.NewInvite(identity, recipient)
-			if err != nil {
-				return nil, "", err
-			}
-			if err := localNode.publishIncomingCall(ctx, invite, key); err != nil {
-				return nil, "", err
-			}
-			notify("Incoming call published to the contact's encrypted Bettor inbox")
-			connection, err := localNode.OpenRelaytorSession(ctx, RelaytorSession{
-				Invite: invite, PrivateKey: key, Listen: true,
-				OnPublished: func() { notify("Call is ringing through Relaytor") },
-			})
-			return connection, recipient.String(), err
-		},
-		Incoming: func(ctx context.Context) (string, string, bool, error) {
-			invite, found, err := localNode.lookupIncomingCall(ctx, key)
-			if err != nil || !found {
-				return "", "", found, err
-			}
-			return invite.Encode(), invite.Sender.String(), true, nil
+			return localNode.openCircuitPrimitive(ctx, request)
 		},
 	}, nil
 }

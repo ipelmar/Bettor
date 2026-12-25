@@ -27,7 +27,7 @@ The installer checks RandomX against a known hash. If needed, it builds the pinn
 | [`src/cli/`](../src/cli/) | Command flags, dashboard, line console, and attachment to the background node. |
 | [`src/internal/node/`](../src/internal/node/) | Worker startup, ticket lifecycle, discovery, circuit forwarding, SOCKS, and background service controls. |
 | [`src/internal/chain/`](../src/internal/chain/) and [`src/internal/randomx/`](../src/internal/randomx/) | Monero header retrieval and native proof-of-work hashing. |
-| [`src/internal/relaytor/`](../src/internal/relaytor/) | Contact invites, encrypted Kademlia records, and end-to-end TLS. |
+| [`src/internal/directoryrecords/`](../src/internal/directoryrecords/) | Validation of expiring signed directory records; endpoint keys and session logic live in Relaytor. |
 | [`src/internal/chatapi/`](../src/internal/chatapi/) | Versioned local chat socket used by external clients. |
 | [`src/internal/control/`](../src/internal/control/) | Request and reply types and a client for the local node socket. |
 | [`src/internal/wire/`](../src/internal/wire/) and [`src/internal/netpolicy/`](../src/internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
@@ -80,44 +80,27 @@ The application sends its destination host and TCP port in the SOCKS handshake. 
 
 ## Relaytor private contacts
 
-Relaytor opens one live, duplex stream between two contact identities. Use a Bettor network whose relays have Relaytor support and Kademlia enabled. Each end needs its own Bettor ticket and enough verified peers for at least two hops. Relaytor does not need a public web exit.
+[Relaytor](https://github.com/ipelmar/Relaytor) owns contact identities, encrypted invitations, end-to-end TLS, session framing, and recovery. [Signalator](https://github.com/ipelmar/Signalator) uses its Go API for chat. Bettor supplies onion circuits and directory operations; it does not read contact keys or terminate the contact TLS session.
 
-1. Bob runs `bettor -relaytor-id` and sends the printed ID to Alice over a trusted channel. This stable public key is stored separately from Bob's relay transport key.
-2. Alice creates an invite for Bob. Share the file privately. It holds the lookup and encryption secret as well as both public contact IDs.
+Each endpoint prepares three receive circuits. The terminal relay reserves a random, one-use capability that forwards an attachment back through the prepared chain. Relaytor publishes an encrypted, signed descriptor containing that relay's ticket and capability in a temporary DHT mailbox. The other endpoint looks it up through a Bettor circuit, builds an outgoing circuit to the entry, and presents the capability. Traffic then follows the sender's outgoing circuit and the recipient's prepared receive chain. Both endpoints repeat this in the opposite direction.
 
-   ```sh
-   (umask 077; bettor -relaytor-invite "$BOB_CONTACT_ID" > call.invite)
-   ```
+All directory publication and lookup operations go through circuits. The descriptor contains a relay address, not the recipient's address. Relays still see their direct neighbors, and circuit entry/attachment relays can observe timing. Route redundancy is not a guarantee of anonymity or relay independence.
 
-3. Alice publishes a live offer and Bob watches for it. Set `BETTOR_SEED` to a verified bootstrap address on each machine. Use the same data directory you used for your contact ID. These commands start foreground nodes, so stop any existing Bettor node using the same address and data directory before starting the call.
+Relaytor maintains one sending path and two standby paths in each direction. It replaces failed paths by publishing fresh capabilities, authenticates each path with contact-pinned TLS 1.3, and uses acknowledgements and duplicate suppression to retain the same application byte stream. Recovery state resides in Relaytor's process. See its [detailed guide](https://github.com/ipelmar/Relaytor/blob/main/docs/README.md) for timeouts and limits.
 
-   ```sh
-   # Alice
-   bettor -bootstrap "$BETTOR_SEED" -relaytor-listen call.invite
+### Local circuit API
 
-   # Bob
-   bettor -bootstrap "$BETTOR_SEED" -relaytor-join call.invite
-   ```
+Bettor serves API version **3** at `<node-data>/control/relaytor.sock`, in an owner-only directory with socket mode `0600`. Requests are bounded newline-delimited JSON. `status` reports node readiness. `primitive` opens one of `prepare`, `attach`, `directory-get`, `directory-put`, `inbox-get`, or `inbox-put`; subsequent `data` frames carry bounded base64 byte chunks. The `connected` event means a circuit is open, **not** that the remote contact has authenticated. Relaytor performs that authentication above the primitive stream.
 
-   After both sides report that the contact is authenticated, type a line and press Enter. Use Ctrl-C to stop. The offer expires after about two minutes from publication. Create a new invite for each call.
+The API no longer serves contact-level `ring`, `invite`, `listen`, `join`, or `incoming` requests. Update Bettor and Signalator together and restart the Bettor worker. Older `bettor -relaytor-*` CLI commands report the migration to Signalator. Existing `relaytor.seed` files are retained; Relaytor reads them directly to preserve existing contact IDs.
 
-Alice extends a circuit to a meeting relay, reserves a one-time handle, then sends a signed, encrypted offer to that relay for publishing in Kademlia. Bob sends the DHT lookup through his own circuit. Once he opens the offer, he builds a separate circuit to the meeting relay and presents the handle. The meeting relay joins the two streams. The endpoints authenticate the contact keys and negotiate TLS 1.3 inside the joined circuit. Each intermediate relay forwards traffic over its existing stream to the next hop.
+Test both repositories together from this checkout:
 
-DHT nodes see the terminal relay's DHT request and an opaque mailbox key for the existing invite flow. The encrypted value contains the meeting relay ticket and handle. The endpoints and their paths are absent from that record. Entry relays still see their direct clients' network addresses, the meeting relay can link the two circuits, and observers may correlate timing. The current client still obtains a Bettor ticket.
+```sh
+BETTOR_TEST_RELAYTOR_DIR=../Relaytor ./scripts/test.sh -run TestRelaytorLibraryPreparedRoutesAndRecovery
+```
 
-Signalator's DHT inbox adds call discovery by stable contact ID. A caller publishes a short-lived, encrypted and signed call notice to the recipient's inbox through a Relaytor circuit. The caller's identity and invite secret stay encrypted in the DHT value. The recipient polls that inbox through Relaytor circuits, then builds a separate join circuit after accepting. One inbox value is active at a time; a newer call replaces the pending notice. The recipient ID, timing, and DHT access pattern remain visible to DHT relays. Update Bettor on endpoints and DHT relay nodes so they recognize the inbox namespace.
-
-Test Relaytor with `./scripts/test.sh -run TestRelaytor`. The suite uses real Kademlia over simulated links, verifies publication and lookup at terminal relays, checks record expiry and contact authentication, exchanges messages both ways, and rejects reuse of the meeting handle.
-
-### Local Relaytor API
-
-A running Bettor worker serves its versioned local stream API at `<node-data>/control/relaytor.sock`. The containing directory is owner-only and the socket uses mode `0600`. The default is `~/.local/share/bettor/control/relaytor.sock` unless you set `XDG_DATA_HOME` or `-data`. Restart older workers after updating. The local API uses the worker's existing ticket and relay discovery. It does not require SOCKS access.
-
-[Relaytor](https://github.com/ipelmar/Relaytor) is the public Go client library for the socket. Its `Client` API creates invites, checks the encrypted inbox, starts calls, and returns a raw `net.Conn`-compatible session. [Signalator](https://github.com/ipelmar/Signalator) uses that package and does not depend on Bettor internals. Bettor currently retains the private contact key and implements encrypted DHT notices, meeting setup, and contact authentication behind the local API.
-
-Version 2 uses newline-delimited JSON control events and bounded base64 data frames. Once Bettor sends a `connected` event, applications exchange arbitrary bytes with `data` frames. The Relaytor library hides those frames and exposes `Read`, `Write`, `Close`, and deadline methods. Bettor keeps the older version 1 line-chat protocol for compatibility.
-
-The API accepts `incoming` for one inbox scan and `ring` to publish a notice and start an outgoing call. `incoming` returns `waiting` or an `incoming` event with the sealed invite and authenticated caller ID. Signalator polls `incoming` while its Calls screen is active.
+The fixture runs real Kademlia over simulated libp2p links. The Relaytor test forces partial and complete path loss, verifies ordered binary delivery and standby replenishment, and rejects reuse of a consumed capability. Signalator's CLI integration test also exercises private invites and DHT calls.
 
 ## Connection recovery
 

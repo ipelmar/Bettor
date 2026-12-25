@@ -3,7 +3,7 @@
 package node
 
 import (
-	"bettor/src/internal/relaytor"
+	"bettor/src/internal/directoryrecords"
 	"context"
 	"log"
 	"time"
@@ -17,8 +17,8 @@ func init() { startDHT = StartKademlia }
 func StartKademlia(parent context.Context, n *RelayNode, seeds []peer.AddrInfo) (func(), error) {
 	ctx, cancel := context.WithCancel(parent)
 	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...),
-		dht.NamespacedValidator(relaytor.Namespace, relaytor.Validator{}),
-		dht.NamespacedValidator(relaytor.InboxNamespace, relaytor.InboxValidator{}))
+		dht.NamespacedValidator(directoryrecords.Namespace, directoryrecords.Validator{}),
+		dht.NamespacedValidator(directoryrecords.InboxNamespace, directoryrecords.InboxValidator{}))
 	if err != nil {
 		cancel()
 		return nil, err
