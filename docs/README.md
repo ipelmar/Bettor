@@ -1,4 +1,4 @@
-# Bettor
+# Bettor technical guide
 
 Bettor is an experimental Go onion-routing network with proof-of-work relay admission. A SOCKS5 CONNECT request opens a fresh circuit (three hops by default) through verified libp2p peers. Clients can reach a service exposed by an exit or use an opt-in public web exit. Bettor uses its own protocol and has no interoperability with Tor clients, relays, or onion services.
 
@@ -21,20 +21,22 @@ The installer checks RandomX against a known hash. If needed, it builds the pinn
 
 ## Code layout
 
-| Area | Responsibility |
+| Path | Responsibility |
 | --- | --- |
-| `src/main.go`, `src/node_controls.go`, `src/session.go` | Startup, service controls, and background node sessions. |
-| `src/dashboard.go`, `src/line_console.go` | Terminal dashboard and line console. |
-| `src/chain.go`, `src/header_source.go` | Monero header retrieval and agreement across sources. |
-| `src/identity.go`, `src/identity_lifecycle.go`, `src/randomx.go` | Work ticket creation, verification, and renewal. |
-| `src/peer_discovery.go`, `src/peer_table.go`, `src/kad.go` | Discovery, work ticket admission, and peer selection. |
-| `src/circuit.go`, `src/relay.go`, `src/relay_tls.go` | Route selection, stream forwarding, and authenticated TLS layers. |
-| `src/socks.go`, `src/exit.go` | SOCKS requests and exit connections. |
-| `src/internal/wire/`, `src/internal/netpolicy/` | Frame and cell encoding, and public IP address policy. |
+| [`src/main.go`](../src/main.go) | Executable entry point used by `go run ./src` and the installer. |
+| [`src/cli/`](../src/cli/) | Command flags, dashboard, line console, and attachment to the background node. |
+| [`internal/node/`](../internal/node/) | Worker startup, ticket lifecycle, discovery, circuit forwarding, SOCKS, and background service controls. |
+| [`internal/chain/`](../internal/chain/) and [`internal/randomx/`](../internal/randomx/) | Monero header retrieval and native proof-of-work hashing. |
+| [`internal/control/`](../internal/control/) | Request and reply types and a client for the local node socket. |
+| [`internal/wire/`](../internal/wire/) and [`internal/netpolicy/`](../internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
+| [`tests/`](../tests/) | Protocol, recovery, session, and native network tests. |
+| [`scripts/`](../scripts/) | Build, install, and test entry points. |
+
+The CLI passes a worker configuration into the node package. The dashboard communicates with a running worker through the local control socket. Tests import the internal packages and use the normal protocol handlers with simulated transports or fixtures. All packages share the root Go module.
 
 ## Build and test
 
-Go source and package tests live in `src/`. The module files stay at the repository root. The scripts locate the repository from their own paths.
+Run `go test ./...` for the standard Go checks. The scripts locate the repository from their own paths.
 
 | Command | Result |
 | --- | --- |

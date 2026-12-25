@@ -1,6 +1,6 @@
 //go:build !nodht
 
-package main
+package node
 
 import (
 	"context"
@@ -12,8 +12,8 @@ import (
 	routing "github.com/libp2p/go-libp2p/p2p/discovery/routing"
 )
 
-func init() { startDHT = startKademlia }
-func startKademlia(parent context.Context, n *relayNode, seeds []peer.AddrInfo) (func(), error) {
+func init() { startDHT = StartKademlia }
+func StartKademlia(parent context.Context, n *RelayNode, seeds []peer.AddrInfo) (func(), error) {
 	ctx, cancel := context.WithCancel(parent)
 	kad, err := dht.New(ctx, n.host, dht.ProtocolPrefix("/bettor"), dht.Mode(dht.ModeServer), dht.BootstrapPeers(seeds...))
 	if err != nil {

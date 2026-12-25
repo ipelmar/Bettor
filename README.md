@@ -2,34 +2,50 @@
 
 ![Bettor project banner](docs/assets/bettor-banner.png)
 
-**An experimental, Sybil-resistant onion-routing network inspired by Tor.**
+[![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-Bettor explores whether proof of work can make it more expensive for one operator to flood an onion-routing network with relay identities. Each relay earns a ticket by doing RandomX work tied to a recent Monero block. Bettor uses libp2p for discovery and a local SOCKS5 proxy to send TCP traffic through layered encrypted circuits.
+Bettor is an experimental Go onion-routing network inspired by Tor. It uses proof of work to raise the cost of creating relay identities, so filling the network with identities takes computing power. Applications send TCP traffic through Bettor’s local SOCKS5 proxy. The project is designed for experimentation and controlled networks.
 
-## Quick setup
+## Features
 
-On Linux, install Go 1.25.7 or newer, Git, CMake, and a C++ compiler. From the repository, run:
+- **Proof-of-work relay admission.** Relays mine RandomX tickets tied to recent Monero blocks. Other nodes verify a ticket before accepting the relay.
+- **Peer discovery.** libp2p Kademlia and LAN discovery find candidate peers. A bootstrap address connects nodes across networks.
+- **Onion circuits.** The client builds a circuit through distinct verified relays and adds a TLS layer for each hop. The dashboard lets you choose the hop count.
+- **SOCKS5 proxy.** Applications can connect to an internal test service or use a relay with public web exits enabled.
+- **Connection recovery.** Bettor retries failed circuit setup and keeps established connections open during routine ticket renewal and brief header outages.
+- **Terminal dashboard.** Toggle mining, relay visibility, and the proxy. Leave with **Q** while enabled services continue in the background.
+
+See the [technical guide](docs/README.md) for architecture, configuration, and privacy limits.
+
+## Quick install
+
+On Linux or WSL, install Go 1.25.7 or newer, Git, CMake, and a C/C++ toolchain with cgo enabled.
 
 ```sh
+git clone https://github.com/ipelmar/Bettor.git
+cd Bettor
 ./scripts/install.sh
 export PATH="$HOME/.local/bin:$PATH"
 bettor
 ```
 
-The installer builds Bettor and its pinned RandomX library. The dashboard lets you start identity mining, enable relay visibility, and open the local SOCKS5 proxy. Press **Q** to leave the dashboard. Enabled services continue in the background. Run `bettor` again to reconnect, or `bettor -stop` to stop the node.
+Press **M** to start identity mining and **P** to open the SOCKS5 proxy. For cross-network discovery, pass a known Bettor peer with `bettor -interactive -bootstrap <peer-multiaddress>`. A circuit needs a distinct verified relay for each hop and an exit that permits the destination. Run `bettor -stop` to shut down the node.
 
-Mining reads Monero headers from public HTTPS RPC nodes by default. Their operators can see your IP and provide the chain data Bettor trusts. Run `bettor -follow-headers` to follow headers without mining.
-
-## Send traffic through Bettor
-
-Turn on mining and the SOCKS proxy in the dashboard. Configure an application to use SOCKS5 at `127.0.0.1:1080`. For example:
+With a suitable exit available, try:
 
 ```sh
 curl --noproxy '' --socks5-hostname 127.0.0.1:1080 https://example.com/
 ```
 
-Choose the circuit length in the dashboard. A connection needs a distinct verified peer for every hop, including an exit that allows its destination.
+## Developer quick start
 
-## Project details
+```sh
+./scripts/build.sh
+./scripts/test.sh
+```
 
-See [the full guide](docs/README.md) for installation options, dashboard controls, network setup, discovery and identity rules, tests, and the project's privacy limits.
+The build writes `bin/bettor`. The standard test suite runs with the race detector. With RandomX installed, run `BETTOR_TEST_RANDOMX=1 ./scripts/test.sh` for native mining and a four-node network simulation. See the [build and test guide](docs/README.md#build-and-test) for live testing and the [code layout](docs/README.md#code-layout) for package boundaries.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

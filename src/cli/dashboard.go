@@ -1,6 +1,9 @@
-package main
+package cli
 
 import (
+	"bettor/internal/control"
+	"bettor/internal/node"
+
 	"context"
 	"fmt"
 	"os"
@@ -108,7 +111,7 @@ func (p *console) run() error {
 				if key == "left" {
 					delta = -1
 				}
-				p.request("h", max(1, min(maxHops, p.state.Hops+delta)))
+				p.request("h", max(1, min(node.MaxHops, p.state.Hops+delta)))
 			}
 			continue
 		case "m":
@@ -132,7 +135,7 @@ func (p *console) run() error {
 		case 2:
 			err = p.request("p", 0)
 		case 4:
-			p.request("h", p.state.Hops%maxHops+1)
+			p.request("h", p.state.Hops%node.MaxHops+1)
 		case 3:
 			if !d.busy {
 				d.editing = true
@@ -203,7 +206,7 @@ func readKey(fd, timeout int) (string, error) {
 	return string(rune(b)), nil
 }
 
-func (d *dashboard) frame(s sessionState) string {
+func (d *dashboard) frame(s control.State) string {
 	width := 76
 	if size, err := unix.IoctlGetWinsize(int(os.Stdout.Fd()), unix.TIOCGWINSZ); err == nil && size.Col > 1 {
 		width = min(width, int(size.Col)-1)

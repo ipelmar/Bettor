@@ -1,4 +1,4 @@
-package main
+package randomx
 
 /*
 #cgo linux LDFLAGS: -ldl
@@ -45,7 +45,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"errors"
-	"fmt"
 	"os"
 	"path/filepath"
 	"sync"
@@ -53,9 +52,9 @@ import (
 	"unsafe"
 )
 
-type workHashFunction func(seed, input []byte) ([32]byte, error)
+type HashFunction func(seed, input []byte) ([32]byte, error)
 
-func openRandomX() (workHashFunction, error) {
+func Open() (HashFunction, error) {
 	executablePath, err := os.Executable()
 	if err != nil {
 		return nil, err
@@ -90,26 +89,24 @@ func openRandomX() (workHashFunction, error) {
 	return hash, nil
 }
 
-func benchmarkMining() error {
-	hash, err := openRandomX()
+func BenchmarkHashRate() (float64, error) {
+	hash, err := Open()
 	if err != nil {
-		return err
+		return 0, err
 	}
 	seed := []byte("bettor benchmark seed")
 	input := make([]byte, 256)
 	if _, err = hash(seed, input); err != nil {
-		return err
+		return 0, err
 	}
 	start := time.Now()
 	var count uint64
 	for time.Since(start) < 5*time.Second {
 		binary.LittleEndian.PutUint64(input, count)
 		if _, err = hash(seed, input); err != nil {
-			return err
+			return 0, err
 		}
 		count++
 	}
-	rate := float64(count) / time.Since(start).Seconds()
-	fmt.Printf("%.1f H/s; expected time per ticket %.1f minutes (difficulty %d)\n", rate, float64(ticketDifficulty)/rate/60, ticketDifficulty)
-	return nil
+	return float64(count) / time.Since(start).Seconds(), nil
 }

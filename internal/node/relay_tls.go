@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"bytes"
@@ -25,12 +25,12 @@ type overlayAddr string
 func (overlayAddr) Network() string  { return "libp2p" }
 func (a overlayAddr) String() string { return string(a) }
 
-func createTransportCertificate(key ed25519.PrivateKey) (tls.Certificate, error) {
+func CreateTransportCertificate(key ed25519.PrivateKey) (tls.Certificate, error) {
 	template := x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Now().Add(-time.Hour), NotAfter: time.Now().AddDate(1, 0, 0), KeyUsage: x509.KeyUsageDigitalSignature}
 	encodedCertificate, err := x509.CreateCertificate(rand.Reader, &template, &template, key.Public(), key)
 	return tls.Certificate{Certificate: [][]byte{encodedCertificate}, PrivateKey: key}, err
 }
-func openAuthenticatedTLSLayer(ctx context.Context, conn net.Conn, relayTicket workTicket) (*tls.Conn, error) {
+func OpenAuthenticatedTLSLayer(ctx context.Context, conn net.Conn, relayTicket WorkTicket) (*tls.Conn, error) {
 	publicKey, err := relayTicket.Peer.ExtractPublicKey()
 	if err != nil {
 		return nil, err

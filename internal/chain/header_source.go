@@ -1,4 +1,4 @@
-package main
+package chain
 
 import (
 	"context"
@@ -14,19 +14,22 @@ import (
 	"strings"
 	"time"
 
-	"bettor/src/internal/netpolicy"
+	"bettor/internal/netpolicy"
 )
 
-type headerSource struct {
+type HeaderSource struct {
 	endpoint  string
 	client    *http.Client
 	nodes     []string
 	refreshed time.Time
 }
 
-func newHeaderSource(endpoint string) *headerSource {
+func NewHeaderSource(endpoint string, client *http.Client) *HeaderSource {
+	if client != nil {
+		return &HeaderSource{endpoint: endpoint, client: client}
+	}
 	if endpoint != "" {
-		return &headerSource{endpoint: endpoint, client: http.DefaultClient}
+		return &HeaderSource{endpoint: endpoint, client: http.DefaultClient}
 	}
 	// Resolve once and dial the checked IP. Directory entries can be submitted by anyone.
 	transport := &http.Transport{DialContext: func(ctx context.Context, network, address string) (net.Conn, error) {
@@ -49,10 +52,10 @@ func newHeaderSource(endpoint string) *headerSource {
 		}
 		return nil, errors.New("no reachable public IP")
 	}, IdleConnTimeout: time.Minute}
-	return &headerSource{client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
+	return &HeaderSource{client: &http.Client{Transport: transport, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}}
 }
 
-func (source *headerSource) discover(ctx context.Context) error {
+func (source *HeaderSource) discover(ctx context.Context) error {
 	req, err := http.NewRequestWithContext(ctx, "GET", "https://monero.fail/nodes.json", nil)
 	if err != nil {
 		return err
@@ -96,7 +99,7 @@ func (source *headerSource) discover(ctx context.Context) error {
 	return nil
 }
 
-func (source *headerSource) window(ctx context.Context) ([]workAnchor, string, error) {
+func (source *HeaderSource) Window(ctx context.Context) ([]WorkAnchor, string, error) {
 	reader := headerReader{source.client}
 	if source.endpoint != "" {
 		headerWindow, err := reader.readCurrentHeaderWindow(ctx, source.endpoint)
@@ -113,7 +116,7 @@ func (source *headerSource) window(ctx context.Context) ([]workAnchor, string, e
 	}
 	type result struct {
 		host   string
-		window []workAnchor
+		window []WorkAnchor
 	}
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -151,25 +154,4 @@ func (source *headerSource) window(ctx context.Context) ([]workAnchor, string, e
 	return nil, "Header discovery", errors.New("no two discovered nodes agreed on the current header window")
 }
 
-func followHeaders(ctx context.Context, endpoint string) {
-	source := newHeaderSource(endpoint)
-	defer source.client.CloseIdleConnections()
-	ticker := time.NewTicker(15 * time.Second)
-	defer ticker.Stop()
-	for ctx.Err() == nil {
-		poll, cancel := context.WithTimeout(ctx, 15*time.Second)
-		window, hosts, err := source.window(poll)
-		cancel()
-		if err != nil {
-			fmt.Printf("Header sync: %v\n", err)
-		} else {
-			tip := window[len(window)-1]
-			fmt.Printf("Monero block %d  %x  (%s)\n", tip.Height, tip.Anchor, hosts)
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-ticker.C:
-		}
-	}
-}
+func (source *HeaderSource) CloseIdleConnections() { source.client.CloseIdleConnections() }

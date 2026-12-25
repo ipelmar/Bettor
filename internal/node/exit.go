@@ -1,14 +1,14 @@
-package main
+package node
 
 import (
 	"context"
 	"errors"
 	"net"
 
-	"bettor/src/internal/netpolicy"
+	"bettor/internal/netpolicy"
 )
 
-func (localNode *relayNode) dialExitDestination(ctx context.Context, destination string) (net.Conn, error) {
+func (localNode *RelayNode) dialExitDestination(ctx context.Context, destination string) (net.Conn, error) {
 	dial := localNode.dial
 	if localNode.service != "" && destination == "service.bettor:80" {
 		return dial(ctx, "tcp", localNode.service)

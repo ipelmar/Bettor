@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"context"
@@ -7,7 +7,7 @@ import (
 	"log"
 	"time"
 
-	"bettor/src/internal/wire"
+	"bettor/internal/wire"
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	ma "github.com/multiformats/go-multiaddr"
@@ -16,15 +16,15 @@ import (
 const lookupProtocol = "/bettor/find/2"
 
 type peerLookupRequest struct {
-	Caller workTicket
+	Caller WorkTicket
 	Target [32]byte
 }
 type peerLookupResponse struct {
-	Owner workTicket
-	Near  []workTicket
+	Owner WorkTicket
+	Near  []WorkTicket
 }
 
-func (localNode *relayNode) handleAuthenticatedStream(stream network.Stream, handler func(*relayIdentityRound, network.Stream) error) {
+func (localNode *RelayNode) handleAuthenticatedStream(stream network.Stream, handler func(*RelayIdentityRound, network.Stream) error) {
 	select {
 	case localNode.slots <- struct{}{}:
 		defer func() { <-localNode.slots }()
@@ -46,7 +46,7 @@ func (localNode *relayNode) handleAuthenticatedStream(stream network.Stream, han
 		stream.Close()
 	}
 }
-func (localNode *relayNode) handlePeerLookup(identityRound *relayIdentityRound, stream network.Stream) error {
+func (localNode *RelayNode) handlePeerLookup(identityRound *RelayIdentityRound, stream network.Stream) error {
 	var request peerLookupRequest
 	if err := wire.ReadFrame(stream, &request); err != nil {
 		return err
@@ -54,15 +54,15 @@ func (localNode *relayNode) handlePeerLookup(identityRound *relayIdentityRound, 
 	if request.Caller.Peer != stream.Conn().RemotePeer() {
 		return errors.New("caller mismatch")
 	}
-	if err := identityRound.admitVerifiedRelay(request.Caller); err != nil {
+	if err := identityRound.AdmitVerifiedRelay(request.Caller); err != nil {
 		return err
 	}
-	return wire.WriteFrame(stream, peerLookupResponse{identityRound.self, identityRound.closestRelayTickets(request.Target)})
+	return wire.WriteFrame(stream, peerLookupResponse{identityRound.self, identityRound.ClosestRelayTickets(request.Target)})
 }
-func ticketPeerAddress(relayTicket workTicket) peer.AddrInfo {
+func TicketPeerAddress(relayTicket WorkTicket) peer.AddrInfo {
 	return peer.AddrInfo{ID: relayTicket.Peer, Addrs: []ma.Multiaddr{ma.StringCast(relayTicket.Addr)}}
 }
-func (localNode *relayNode) queryRelayPeers(identityRound *relayIdentityRound, remotePeer peer.AddrInfo, target [32]byte) error {
+func (localNode *RelayNode) QueryRelayPeers(identityRound *RelayIdentityRound, remotePeer peer.AddrInfo, target [32]byte) error {
 	ctx, cancel := context.WithTimeout(identityRound.Context, 12*time.Second)
 	defer cancel()
 	if err := localNode.host.Connect(ctx, remotePeer); err != nil {
@@ -85,33 +85,33 @@ func (localNode *relayNode) queryRelayPeers(identityRound *relayIdentityRound, r
 	if response.Owner.Peer != remotePeer.ID || len(response.Near) > maxLookupPeers {
 		return fmt.Errorf("invalid FIND response from %s", remotePeer.ID)
 	}
-	if err = identityRound.admitVerifiedRelay(response.Owner); err != nil {
+	if err = identityRound.AdmitVerifiedRelay(response.Owner); err != nil {
 		return err
 	}
 	for _, relayTicket := range response.Near {
 		if relayTicket.Peer != identityRound.self.Peer {
-			if err = identityRound.admitVerifiedRelay(relayTicket); err != nil {
+			if err = identityRound.AdmitVerifiedRelay(relayTicket); err != nil {
 				return err
 			}
 		}
 	}
 	return nil
 }
-func (localNode *relayNode) discoverRelayPeers(identityRound *relayIdentityRound, seeds []peer.AddrInfo) {
+func (localNode *RelayNode) DiscoverRelayPeers(identityRound *RelayIdentityRound, seeds []peer.AddrInfo) {
 	for identityRound.Err() == nil {
-		target := identityRound.self.routingID()
+		target := identityRound.self.RoutingID()
 		seen := map[peer.ID]bool{}
 		for _, remotePeer := range seeds {
 			if remotePeer.ID != identityRound.self.Peer {
-				if err := localNode.queryRelayPeers(identityRound, remotePeer, target); err != nil && identityRound.Err() == nil {
+				if err := localNode.QueryRelayPeers(identityRound, remotePeer, target); err != nil && identityRound.Err() == nil {
 					log.Printf("bootstrap %s: %v", remotePeer.ID, err)
 				}
 				seen[remotePeer.ID] = true
 			}
 		}
 		for queries := 0; queries < 100 && identityRound.Err() == nil; queries++ {
-			var next *workTicket
-			for _, relayTicket := range identityRound.closestRelayTickets(target) {
+			var next *WorkTicket
+			for _, relayTicket := range identityRound.ClosestRelayTickets(target) {
 				if !seen[relayTicket.Peer] {
 					next = &relayTicket
 					break
@@ -121,13 +121,13 @@ func (localNode *relayNode) discoverRelayPeers(identityRound *relayIdentityRound
 				break
 			}
 			seen[next.Peer] = true
-			_ = localNode.queryRelayPeers(identityRound, ticketPeerAddress(*next), target)
+			_ = localNode.QueryRelayPeers(identityRound, TicketPeerAddress(*next), target)
 		}
 		select {
 		case <-identityRound.Done():
 			return
 		case remotePeer := <-localNode.candidates:
-			_ = localNode.queryRelayPeers(identityRound, remotePeer, target)
+			_ = localNode.QueryRelayPeers(identityRound, remotePeer, target)
 		case <-time.After(30 * time.Second):
 		}
 	}

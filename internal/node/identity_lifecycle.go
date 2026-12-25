@@ -1,6 +1,8 @@
-package main
+package node
 
 import (
+	"bettor/internal/chain"
+	"bettor/internal/randomx"
 	"context"
 	"errors"
 	"fmt"
@@ -14,40 +16,40 @@ import (
 const (
 	headerPollInterval = 15 * time.Second
 	headerOutageGrace  = 90 * time.Second
-	renewAfterBlocks   = 15
+	RenewAfterBlocks   = 15
 )
 
-type readHeaderWindow func(context.Context) ([]workAnchor, string, error)
+type readHeaderWindow func(context.Context) ([]chain.WorkAnchor, string, error)
 
 type headerPollResult struct {
-	anchors []workAnchor
+	anchors []chain.WorkAnchor
 	label   string
 	err     error
 }
 
 type minedIdentity struct {
-	round  *relayIdentityRound
-	ticket workTicket
+	round  *RelayIdentityRound
+	ticket WorkTicket
 	err    error
 }
 
-func (localNode *relayNode) maintainRelayIdentity(ctx context.Context, endpoint string, base workTicket, seeds []peer.AddrInfo, hash workHashFunction) {
-	source := newHeaderSource(endpoint)
-	defer source.client.CloseIdleConnections()
+func (localNode *RelayNode) maintainRelayIdentity(ctx context.Context, endpoint string, base WorkTicket, seeds []peer.AddrInfo, hash randomx.HashFunction) {
+	source := chain.NewHeaderSource(endpoint, nil)
+	defer source.CloseIdleConnections()
 	polls := time.NewTicker(headerPollInterval)
 	defer polls.Stop()
-	localNode.runIdentityMaintenance(ctx, base, seeds, hash, source.window, polls.C, headerOutageGrace)
+	localNode.RunIdentityMaintenance(ctx, base, seeds, hash, source.Window, polls.C, headerOutageGrace)
 }
 
-func (localNode *relayNode) runIdentityMaintenance(ctx context.Context, base workTicket, seeds []peer.AddrInfo, hash workHashFunction, readWindow readHeaderWindow, polls <-chan time.Time, outageGrace time.Duration) {
-	var active, mining, retired *relayIdentityRound
+func (localNode *RelayNode) RunIdentityMaintenance(ctx context.Context, base WorkTicket, seeds []peer.AddrInfo, hash randomx.HashFunction, readWindow readHeaderWindow, polls <-chan time.Time, outageGrace time.Duration) {
+	var active, mining, retired *RelayIdentityRound
 	var trafficContext context.Context
 	var stopTraffic context.CancelFunc
-	var headers []workAnchor
+	var headers []chain.WorkAnchor
 	var staleTimer *time.Timer
 	var staleDeadline <-chan time.Time
 	stopIdentity := func() {
-		localNode.active.Store(nil)
+		localNode.PublishIdentity(nil)
 		retired = nil
 		if active != nil {
 			active.cancel()
@@ -84,22 +86,19 @@ func (localNode *relayNode) runIdentityMaintenance(ctx context.Context, base wor
 			pollResults <- headerPollResult{anchors, label, err}
 		}()
 	}
-	startMining := func(anchor workAnchor) {
+	startMining := func(anchor chain.WorkAnchor) {
 		if stopTraffic == nil {
 			trafficContext, stopTraffic = context.WithCancel(ctx)
 		}
-		roundContext, cancelRound := context.WithCancel(trafficContext)
-		mining = &relayIdentityRound{
-			Context: roundContext, cancel: cancelRound, trafficContext: trafficContext,
-			anchor: anchor, hash: hash, peers: make(map[peer.ID]workTicket),
-		}
+		mining = NewIdentityRound(trafficContext, anchor, hash, WorkTicket{})
+		mining.trafficContext = trafficContext
 		if active == nil {
 			localNode.phase.Store(fmt.Sprintf("Mining block %d", anchor.Height))
 		} else {
 			localNode.phase.Store(fmt.Sprintf("Identity ready · renewing at block %d", anchor.Height))
 		}
-		go func(round *relayIdentityRound) {
-			ticket, err := mineRelayTicket(round.Context, round.anchor, base, localNode.host.Peerstore().PrivKey(localNode.host.ID()), hash)
+		go func(round *RelayIdentityRound) {
+			ticket, err := MineRelayTicket(round.Context, round.anchor, base, localNode.host.Peerstore().PrivKey(localNode.host.ID()), hash)
 			select {
 			case results <- minedIdentity{round, ticket, err}:
 			case <-round.Done():
@@ -144,14 +143,14 @@ func (localNode *relayNode) runIdentityMaintenance(ctx context.Context, base wor
 			}
 			headers = poll.anchors
 			newest := headers[len(headers)-1]
-			if active != nil && !active.refreshAnchorWindow(headers) {
+			if active != nil && !active.RefreshAnchorWindow(headers) {
 				if active.anchor.Height >= headers[0].Height {
 					// The anchor should still be in this window. Treat its removal as a reorg.
 					stopIdentity()
 				} else {
 					// Stop admitting new streams with the expired ticket. Existing
 					// traffic uses the separate session context.
-					localNode.active.Store(nil)
+					localNode.PublishIdentity(nil)
 					active.cancel()
 					retired = active
 					active = nil
@@ -161,7 +160,7 @@ func (localNode *relayNode) runIdentityMaintenance(ctx context.Context, base wor
 				mining.cancel()
 				mining = nil
 			}
-			if mining == nil && (active == nil || newest.Height >= active.anchor.Height+renewAfterBlocks) {
+			if mining == nil && (active == nil || newest.Height >= active.anchor.Height+RenewAfterBlocks) {
 				startMining(newest)
 			} else if mining == nil {
 				localNode.phase.Store("Identity ready")
@@ -192,22 +191,22 @@ func (localNode *relayNode) runIdentityMaintenance(ctx context.Context, base wor
 				retired.mu.Unlock()
 				retired = nil
 			}
-			result.round.refreshAnchorWindow(headers)
+			result.round.RefreshAnchorWindow(headers)
 			active = result.round
-			localNode.active.Store(active)
+			localNode.PublishIdentity(active)
 			if previousActive != nil {
 				previousActive.cancel()
 			}
 			if staleDeadline == nil {
 				localNode.phase.Store("Identity ready")
 			}
-			log.Printf("epoch identity %x ready", result.ticket.routingID())
-			go localNode.discoverRelayPeers(active, seeds)
+			log.Printf("epoch identity %x ready", result.ticket.RoutingID())
+			go localNode.DiscoverRelayPeers(active, seeds)
 		}
 	}
 }
 
-func windowContainsAnchor(headers []workAnchor, anchor workAnchor) bool {
+func windowContainsAnchor(headers []chain.WorkAnchor, anchor chain.WorkAnchor) bool {
 	for _, candidate := range headers {
 		if candidate == anchor {
 			return true

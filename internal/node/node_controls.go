@@ -1,24 +1,24 @@
-package main
+package node
 
 import (
+	"bettor/internal/randomx"
 	"context"
 	"errors"
 	"fmt"
 	"log"
 	"net"
-	"time"
 
 	"github.com/libp2p/go-libp2p/core/network"
 	"github.com/libp2p/go-libp2p/core/peer"
 	"github.com/libp2p/go-libp2p/p2p/discovery/mdns"
-	socksproxy "golang.org/x/net/proxy"
 )
 
-type nodeControls struct {
-	node       *relayNode
+type NodeControls struct {
+	node       *RelayNode
 	ctx        context.Context
-	startWatch func(context.Context, workHashFunction)
-	hash       workHashFunction
+	startWatch func(context.Context, randomx.HashFunction)
+	loadWork   func() (randomx.HashFunction, error)
+	hash       randomx.HashFunction
 	stopMining context.CancelFunc
 	minerDone  chan struct{}
 	proxyAddr  string
@@ -30,7 +30,7 @@ type nodeControls struct {
 	stopDHT    func()
 }
 
-func (n *relayNode) HandlePeerFound(p peer.AddrInfo) {
+func (n *RelayNode) HandlePeerFound(p peer.AddrInfo) {
 	if p.ID == n.host.ID() {
 		return
 	}
@@ -39,7 +39,7 @@ func (n *relayNode) HandlePeerFound(p peer.AddrInfo) {
 	default:
 	}
 }
-func (p *nodeControls) setMiningEnabled(on bool) error {
+func (p *NodeControls) setMiningEnabled(on bool) error {
 	if on == (p.stopMining != nil) {
 		return nil
 	}
@@ -50,7 +50,7 @@ func (p *nodeControls) setMiningEnabled(on bool) error {
 		return nil
 	}
 	if p.hash == nil {
-		hash, err := openRandomX()
+		hash, err := p.loadWork()
 		if err != nil {
 			return fmt.Errorf("RandomX: %w", err)
 		}
@@ -63,15 +63,14 @@ func (p *nodeControls) setMiningEnabled(on bool) error {
 	go func() { defer close(p.minerDone); p.startWatch(ctx, p.hash) }()
 	return nil
 }
-func (p *nodeControls) setVisibilityEnabled(on bool) {
+func (p *NodeControls) setVisibilityEnabled(on bool) {
 	if on == p.advertised {
 		return
 	}
 	n := p.node
 	p.advertised = on
 	if !on {
-		n.host.RemoveStreamHandler(lookupProtocol)
-		n.host.RemoveStreamHandler(relayProtocol)
+		n.SetStreamHandlers(false)
 		if p.stopDHT != nil {
 			p.stopDHT()
 			p.stopDHT = nil
@@ -82,8 +81,7 @@ func (p *nodeControls) setVisibilityEnabled(on bool) {
 		}
 		return
 	}
-	n.host.SetStreamHandler(lookupProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handlePeerLookup) })
-	n.host.SetStreamHandler(relayProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handleRelayStream) })
+	n.SetStreamHandlers(true)
 	lan := mdns.NewMdnsService(n.host, "_bettor._udp", n)
 	if err := lan.Start(); err != nil {
 		lan.Close()
@@ -101,9 +99,9 @@ func (p *nodeControls) setVisibilityEnabled(on bool) {
 	}
 }
 
-var startDHT func(context.Context, *relayNode, []peer.AddrInfo) (func(), error)
+var startDHT func(context.Context, *RelayNode, []peer.AddrInfo) (func(), error)
 
-func (p *nodeControls) setProxyEnabled(on bool) error {
+func (p *NodeControls) setProxyEnabled(on bool) error {
 	if on == (p.listener != nil) {
 		return nil
 	}
@@ -141,7 +139,7 @@ func (p *nodeControls) setProxyEnabled(on bool) error {
 					defer func() { <-slots }()
 					stop := context.AfterFunc(ctx, func() { c.Close() })
 					defer stop()
-					p.node.serveSOCKS(ctx, c)
+					p.node.ServeSOCKS(ctx, c)
 				}()
 			default:
 				c.Close()
@@ -150,24 +148,33 @@ func (p *nodeControls) setProxyEnabled(on bool) error {
 	}()
 	return nil
 }
-func (p *nodeControls) close() {
+func (p *NodeControls) Close() {
 	p.setProxyEnabled(false)
 	p.setVisibilityEnabled(false)
 	p.setMiningEnabled(false)
 }
-func probeSOCKSCircuit(parent context.Context, proxyAddr, target string) error {
-	if _, _, err := net.SplitHostPort(target); err != nil {
-		return err
+
+// SetStreamHandlers toggles the relay and lookup protocols on the local host.
+func (n *RelayNode) SetStreamHandlers(enabled bool) {
+	if !enabled {
+		n.host.RemoveStreamHandler(lookupProtocol)
+		n.host.RemoveStreamHandler(relayProtocol)
+		return
 	}
-	ctx, cancel := context.WithTimeout(parent, 35*time.Second)
-	defer cancel()
-	d, err := socksproxy.SOCKS5("tcp", proxyAddr, nil, &net.Dialer{})
-	if err != nil {
-		return err
+	n.host.SetStreamHandler(lookupProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handlePeerLookup) })
+	n.host.SetStreamHandler(relayProtocol, func(s network.Stream) { n.handleAuthenticatedStream(s, n.handleRelayStream) })
+}
+
+type ControlConfig struct {
+	Seeds         []peer.AddrInfo
+	ProxyAddress  string
+	WatchIdentity func(context.Context, randomx.HashFunction)
+	LoadWork      func() (randomx.HashFunction, error)
+}
+
+func NewControls(ctx context.Context, node *RelayNode, config ControlConfig) *NodeControls {
+	if config.LoadWork == nil {
+		config.LoadWork = randomx.Open
 	}
-	c, err := d.(socksproxy.ContextDialer).DialContext(ctx, "tcp", target)
-	if err == nil {
-		c.Close()
-	}
-	return err
+	return &NodeControls{ctx: ctx, node: node, seeds: config.Seeds, proxyAddr: config.ProxyAddress, startWatch: config.WatchIdentity, loadWork: config.LoadWork}
 }

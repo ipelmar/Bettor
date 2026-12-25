@@ -1,6 +1,8 @@
-package main
+package node
 
 import (
+	"bettor/internal/chain"
+	"bettor/internal/randomx"
 	"bytes"
 	"context"
 	"errors"
@@ -12,35 +14,35 @@ import (
 
 const maxLookupPeers = 50
 
-type relayIdentityRound struct {
+type RelayIdentityRound struct {
 	context.Context
 	cancel         context.CancelFunc
 	trafficContext context.Context
-	anchor         workAnchor
-	self           workTicket
-	hash           workHashFunction
+	anchor         chain.WorkAnchor
+	self           WorkTicket
+	hash           randomx.HashFunction
 	mu             sync.Mutex
-	window         map[[32]byte]workAnchor
-	peers          map[peer.ID]workTicket
+	window         map[[32]byte]chain.WorkAnchor
+	peers          map[peer.ID]WorkTicket
 }
 
-func (identityRound *relayIdentityRound) circuitContext() context.Context {
+func (identityRound *RelayIdentityRound) circuitContext() context.Context {
 	if identityRound.trafficContext != nil {
 		return identityRound.trafficContext
 	}
 	return identityRound.Context
 }
 
-func xorDistance(firstDistance, secondDistance [32]byte) (distance [32]byte) {
+func XorDistance(firstDistance, secondDistance [32]byte) (distance [32]byte) {
 	for index := range distance {
 		distance[index] = firstDistance[index] ^ secondDistance[index]
 	}
 	return
 }
-func nearestRelayTickets(peers []workTicket, target [32]byte) []workTicket {
+func NearestRelayTickets(peers []WorkTicket, target [32]byte) []WorkTicket {
 	sort.Slice(peers, func(index, otherIndex int) bool {
-		firstDistance := xorDistance(peers[index].routingID(), target)
-		secondDistance := xorDistance(peers[otherIndex].routingID(), target)
+		firstDistance := XorDistance(peers[index].RoutingID(), target)
+		secondDistance := XorDistance(peers[otherIndex].RoutingID(), target)
 		return bytes.Compare(firstDistance[:], secondDistance[:]) < 0
 	})
 	if len(peers) > maxLookupPeers {
@@ -48,21 +50,21 @@ func nearestRelayTickets(peers []workTicket, target [32]byte) []workTicket {
 	}
 	return peers
 }
-func (identityRound *relayIdentityRound) verifiedPeerCount() int {
+func (identityRound *RelayIdentityRound) VerifiedPeerCount() int {
 	identityRound.mu.Lock()
 	defer identityRound.mu.Unlock()
 	return len(identityRound.peers)
 }
-func (identityRound *relayIdentityRound) closestRelayTickets(target [32]byte) []workTicket {
+func (identityRound *RelayIdentityRound) ClosestRelayTickets(target [32]byte) []WorkTicket {
 	identityRound.mu.Lock()
 	defer identityRound.mu.Unlock()
-	relayTickets := make([]workTicket, 0, len(identityRound.peers))
+	relayTickets := make([]WorkTicket, 0, len(identityRound.peers))
 	for _, candidateTicket := range identityRound.peers {
 		relayTickets = append(relayTickets, candidateTicket)
 	}
-	return nearestRelayTickets(relayTickets, target)
+	return NearestRelayTickets(relayTickets, target)
 }
-func (identityRound *relayIdentityRound) admitVerifiedRelay(candidateTicket workTicket) error {
+func (identityRound *RelayIdentityRound) AdmitVerifiedRelay(candidateTicket WorkTicket) error {
 	if err := identityRound.Err(); err != nil {
 		return err
 	}
@@ -95,17 +97,17 @@ func (identityRound *relayIdentityRound) admitVerifiedRelay(candidateTicket work
 }
 
 // Caller holds r.mu.
-func (identityRound *relayIdentityRound) findWorkAnchor(hash [32]byte) (workAnchor, bool) {
+func (identityRound *RelayIdentityRound) findWorkAnchor(hash [32]byte) (chain.WorkAnchor, bool) {
 	if identityRound.window == nil {
 		return identityRound.anchor, identityRound.anchor.Anchor == hash
 	}
 	anchor, ok := identityRound.window[hash]
 	return anchor, ok
 }
-func (identityRound *relayIdentityRound) refreshAnchorWindow(headers []workAnchor) bool {
+func (identityRound *RelayIdentityRound) RefreshAnchorWindow(headers []chain.WorkAnchor) bool {
 	identityRound.mu.Lock()
 	defer identityRound.mu.Unlock()
-	identityRound.window = make(map[[32]byte]workAnchor, len(headers))
+	identityRound.window = make(map[[32]byte]chain.WorkAnchor, len(headers))
 	for _, anchor := range headers {
 		identityRound.window[anchor.Anchor] = anchor
 	}
@@ -117,3 +119,13 @@ func (identityRound *relayIdentityRound) refreshAnchorWindow(headers []workAncho
 	_, ok := identityRound.findWorkAnchor(identityRound.anchor.Anchor)
 	return ok
 }
+
+// NewIdentityRound creates an admission window with its own verified peer table.
+func NewIdentityRound(parent context.Context, anchor chain.WorkAnchor, hash randomx.HashFunction, ticket WorkTicket) *RelayIdentityRound {
+	ctx, cancel := context.WithCancel(parent)
+	return &RelayIdentityRound{Context: ctx, cancel: cancel, anchor: anchor, self: ticket, hash: hash, peers: make(map[peer.ID]WorkTicket)}
+}
+
+func (identityRound *RelayIdentityRound) Ticket() WorkTicket       { return identityRound.self }
+func (identityRound *RelayIdentityRound) Anchor() chain.WorkAnchor { return identityRound.anchor }
+func (identityRound *RelayIdentityRound) Cancel()                  { identityRound.cancel() }

@@ -1,8 +1,11 @@
-package main
+package tests
 
 import (
+	"bettor/internal/node"
+	"bettor/internal/randomx"
+
+	"bettor/internal/control"
 	"context"
-	"encoding/json"
 	"net"
 	"sync"
 	"testing"
@@ -35,11 +38,14 @@ func TestBackgroundSession(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
 			defer cancel()
 			work := make(chan struct{})
-			p := nodeControls{ctx: ctx, node: &relayNode{}, hash: testHash, startWatch: func(ctx context.Context, _ workHashFunction) { <-ctx.Done(); close(work) }}
+			p := node.NewControls(ctx, node.New(node.Config{}), node.ControlConfig{
+				LoadWork:      func() (randomx.HashFunction, error) { return testHash, nil },
+				WatchIdentity: func(ctx context.Context, _ randomx.HashFunction) { <-ctx.Done(); close(work) },
+			})
 			listener := &sessionListener{incoming: make(chan net.Conn), closed: make(chan struct{})}
 			done := make(chan error, 1)
-			go func() { err := p.serveControlSessions(listener); p.close(); done <- err }()
-			dial := func() (*console, net.Conn) {
+			go func() { err := p.ServeControlSessions(listener); p.Close(); done <- err }()
+			dial := func() (*control.Client, net.Conn) {
 				c, server := net.Pipe()
 				select {
 				case listener.incoming <- server:
@@ -47,13 +53,15 @@ func TestBackgroundSession(t *testing.T) {
 					t.Fatal("node unavailable")
 				}
 				c.SetDeadline(time.Now().Add(3 * time.Second))
-				return &console{ctx: ctx, enc: json.NewEncoder(c), dec: json.NewDecoder(c)}, c
+				return control.NewClient(c), c
 			}
-			request := func(c *console, action string, hops int) {
+			request := func(c *control.Client, action string, hops int) control.State {
 				t.Helper()
-				if err := c.request(action, hops); err != nil {
+				state, err := c.Send(action, hops)
+				if err != nil {
 					t.Fatal(err)
 				}
+				return state
 			}
 			first, c := dial()
 			request(first, "m", 0)
@@ -62,9 +70,9 @@ func TestBackgroundSession(t *testing.T) {
 			c.Close()
 			second, c := dial()
 			defer c.Close()
-			request(second, "status", 0)
-			if !second.state.Mining || second.state.Hops != 5 {
-				t.Fatalf("lost state on reattach: %+v", second.state)
+			state := request(second, "status", 0)
+			if !state.Mining || state.Hops != 5 {
+				t.Fatalf("lost state on reattach: %+v", state)
 			}
 			select {
 			case <-work:

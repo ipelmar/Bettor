@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"context"
@@ -10,28 +10,28 @@ import (
 	"slices"
 	"time"
 
-	"bettor/src/internal/wire"
+	"bettor/internal/wire"
 	"github.com/libp2p/go-libp2p/core/peer"
 )
 
-const defaultHops = 3
-const maxHops = 8
+const DefaultHops = 3
+const MaxHops = 8
 
-func (localNode *relayNode) circuitHopCount() int {
+func (localNode *RelayNode) circuitHopCount() int {
 	if hops := localNode.hops.Load(); hops != 0 {
 		return int(hops)
 	}
-	return defaultHops
+	return DefaultHops
 }
-func (localNode *relayNode) setCircuitHopCount(hops int) error {
-	if hops < 1 || hops > maxHops {
-		return fmt.Errorf("choose between 1 and %d hops", maxHops)
+func (localNode *RelayNode) SetCircuitHopCount(hops int) error {
+	if hops < 1 || hops > MaxHops {
+		return fmt.Errorf("choose between 1 and %d hops", MaxHops)
 	}
 	localNode.hops.Store(int32(hops))
 	return nil
 }
-func selectCircuitPath(near []workTicket, service bool, hops int) ([]workTicket, error) {
-	if hops < 1 || hops > maxHops {
+func SelectCircuitPath(near []WorkTicket, service bool, hops int) ([]WorkTicket, error) {
+	if hops < 1 || hops > MaxHops {
 		return nil, errors.New("invalid circuit length")
 	}
 	if len(near) < hops {
@@ -39,7 +39,7 @@ func selectCircuitPath(near []workTicket, service bool, hops int) ([]workTicket,
 	}
 
 	// Shuffle without replacement, then reserve one exit-capable identity.
-	pool := append([]workTicket(nil), near...)
+	pool := append([]WorkTicket(nil), near...)
 	for index := len(pool) - 1; index > 0; index-- {
 		randomIndex, err := rand.Int(rand.Reader, big.NewInt(int64(index+1)))
 		if err != nil {
@@ -49,7 +49,7 @@ func selectCircuitPath(near []workTicket, service bool, hops int) ([]workTicket,
 	}
 	for index, relayTicket := range pool {
 		if (service && relayTicket.Service) || (!service && relayTicket.Exit) {
-			path := make([]workTicket, hops)
+			path := make([]WorkTicket, hops)
 			path[hops-1] = relayTicket
 			pool = append(pool[:index], pool[index+1:]...)
 			copy(path[:hops-1], pool)
@@ -61,12 +61,12 @@ func selectCircuitPath(near []workTicket, service bool, hops int) ([]workTicket,
 
 const circuitSetupAttempts = 3
 
-func (localNode *relayNode) openCircuit(ctx context.Context, identityRound *relayIdentityRound, destination string) (net.Conn, error) {
+func (localNode *RelayNode) openCircuit(ctx context.Context, identityRound *RelayIdentityRound, destination string) (net.Conn, error) {
 	setupContext, cancel := context.WithTimeout(ctx, 30*time.Second)
 	defer cancel()
 	stopOnRollover := context.AfterFunc(identityRound.Context, cancel)
 	defer stopOnRollover()
-	peers := identityRound.closestRelayTickets(identityRound.self.routingID())
+	peers := identityRound.ClosestRelayTickets(identityRound.self.RoutingID())
 	serviceDestination := destination == "service.bettor:80"
 	hops := localNode.circuitHopCount()
 	candidates := peers
@@ -75,7 +75,7 @@ func (localNode *relayNode) openCircuit(ctx context.Context, identityRound *rela
 		if err := setupContext.Err(); err != nil {
 			return nil, err
 		}
-		path, err := selectCircuitPath(candidates, serviceDestination, hops)
+		path, err := SelectCircuitPath(candidates, serviceDestination, hops)
 		if err != nil {
 			if lastError == nil {
 				return nil, err
@@ -83,7 +83,7 @@ func (localNode *relayNode) openCircuit(ctx context.Context, identityRound *rela
 			// The topology may have only one eligible exit or exactly enough
 			// relays. Allow a transient failure to recover on the original pool.
 			candidates = peers
-			path, err = selectCircuitPath(candidates, serviceDestination, hops)
+			path, err = SelectCircuitPath(candidates, serviceDestination, hops)
 			if err != nil {
 				return nil, err
 			}
@@ -95,14 +95,14 @@ func (localNode *relayNode) openCircuit(ctx context.Context, identityRound *rela
 			return connection, nil
 		}
 		lastError = err
-		candidates = slices.DeleteFunc(slices.Clone(candidates), func(ticket workTicket) bool {
+		candidates = slices.DeleteFunc(slices.Clone(candidates), func(ticket WorkTicket) bool {
 			return ticket.Peer == suspect
 		})
 	}
 	return nil, fmt.Errorf("circuit setup failed after %d attempts: %w", circuitSetupAttempts, lastError)
 }
 
-func (localNode *relayNode) buildCircuit(ctx context.Context, identityRound *relayIdentityRound, destination string, path []workTicket) (net.Conn, peer.ID, error) {
+func (localNode *RelayNode) buildCircuit(ctx context.Context, identityRound *RelayIdentityRound, destination string, path []WorkTicket) (net.Conn, peer.ID, error) {
 	first, err := localNode.openRelayStream(ctx, identityRound, path[0])
 	if err != nil {
 		return nil, path[0].Peer, err
@@ -123,7 +123,7 @@ func (localNode *relayNode) buildCircuit(ctx context.Context, identityRound *rel
 	defer interruptSetup()
 	conn := first
 	for index, relayTicket := range path {
-		conn, err = openAuthenticatedTLSLayer(ctx, conn, relayTicket)
+		conn, err = OpenAuthenticatedTLSLayer(ctx, conn, relayTicket)
 		if err != nil {
 			return nil, relayTicket.Peer, err
 		}

@@ -1,6 +1,8 @@
-package main
+package node
 
 import (
+	"bettor/internal/chain"
+	"bettor/internal/randomx"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -18,7 +20,7 @@ import (
 
 var signatureDomain = []byte("BETTOR_V1_BLS12381G2_XMD:SHA-256_SSWU_RO_WORK_ID")
 
-type workTicket struct {
+type WorkTicket struct {
 	Anchor         [32]byte
 	Peer           peer.ID
 	Addr           string
@@ -31,12 +33,12 @@ type workTicket struct {
 	OwnerSignature string
 }
 
-func (relayTicket workTicket) routingID() [32]byte {
+func (relayTicket WorkTicket) RoutingID() [32]byte {
 	encoded, _ := hex.DecodeString(relayTicket.Proof)
 	return sha256.Sum256(encoded)
 }
 
-func (relayTicket workTicket) workInputPrefix(anchor workAnchor) []byte {
+func (relayTicket WorkTicket) workInputPrefix(anchor chain.WorkAnchor) []byte {
 	encoded := []byte("bettor/mainnet/work/v1\x00")
 	encoded = binary.BigEndian.AppendUint64(encoded, anchor.Height)
 	encoded = append(encoded, anchor.Anchor[:]...)
@@ -55,7 +57,7 @@ func (relayTicket workTicket) workInputPrefix(anchor workAnchor) []byte {
 	return append(encoded, 0)
 }
 
-func hashMeetsTarget(hash, target [32]byte) bool {
+func HashMeetsTarget(hash, target [32]byte) bool {
 	for i := 0; i < 16; i++ {
 		hash[i], hash[31-i] = hash[31-i], hash[i]
 	}
@@ -68,7 +70,7 @@ func workProofMessage(input []byte, work [32]byte) []byte {
 	return digest.Sum(nil)
 }
 
-func mineRelayTicket(ctx context.Context, anchor workAnchor, base workTicket, transport lc.PrivKey, hash workHashFunction) (workTicket, error) {
+func MineRelayTicket(ctx context.Context, anchor chain.WorkAnchor, base WorkTicket, transport lc.PrivKey, hash randomx.HashFunction) (WorkTicket, error) {
 	secret := bls.KeyGen(randomBytes(32))
 	defer secret.Zeroize()
 	base.Anchor = anchor.Anchor
@@ -78,25 +80,25 @@ func mineRelayTicket(ctx context.Context, anchor workAnchor, base workTicket, tr
 		input := binary.LittleEndian.AppendUint64(inputPrefix, base.Nonce)
 		digest, err := hash(anchor.Seed[:], input)
 		if err != nil {
-			return workTicket{}, err
+			return WorkTicket{}, err
 		}
-		if hashMeetsTarget(digest, anchor.Target) {
+		if HashMeetsTarget(digest, anchor.Target) {
 			base.Work = digest
 			base.Proof = hex.EncodeToString(new(bls.P2Affine).Sign(secret, workProofMessage(input, digest), signatureDomain).Compress())
 			signature, err := transport.Sign([]byte("bettor/owner/v1/" + base.Proof))
 			if err != nil {
-				return workTicket{}, err
+				return WorkTicket{}, err
 			}
 			base.OwnerSignature = hex.EncodeToString(signature)
 			return base, nil
 		}
 	}
-	return workTicket{}, ctx.Err()
+	return WorkTicket{}, ctx.Err()
 }
 func randomBytes(n int) []byte { encoded := make([]byte, n); rand.Read(encoded); return encoded }
 
-func verifyRelayTicket(anchor workAnchor, relayTicket workTicket, hash workHashFunction) error {
-	if relayTicket.Anchor != anchor.Anchor || !hashMeetsTarget(relayTicket.Work, anchor.Target) {
+func verifyRelayTicket(anchor chain.WorkAnchor, relayTicket WorkTicket, hash randomx.HashFunction) error {
+	if relayTicket.Anchor != anchor.Anchor || !HashMeetsTarget(relayTicket.Work, anchor.Target) {
 		return errors.New("wrong anchor or insufficient work")
 	}
 	if len(relayTicket.Key) != 96 || len(relayTicket.OwnerSignature) != 128 || len(relayTicket.Proof) != 192 || len(relayTicket.Addr) > 256 {

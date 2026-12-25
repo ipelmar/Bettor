@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"bytes"
@@ -64,10 +64,7 @@ func readSOCKSDestination(clientConnection net.Conn) (string, error) {
 	}
 	return net.JoinHostPort(host, strconv.Itoa(int(header[0])*256+int(header[1]))), nil
 }
-func (localNode *relayNode) serveSOCKSInBackground(clientConnection net.Conn) {
-	localNode.serveSOCKS(context.Background(), clientConnection)
-}
-func (localNode *relayNode) serveSOCKS(ctx context.Context, clientConnection net.Conn) {
+func (localNode *RelayNode) ServeSOCKS(ctx context.Context, clientConnection net.Conn) {
 	defer clientConnection.Close()
 	clientConnection.SetDeadline(time.Now().Add(40 * time.Second))
 	destination, err := readSOCKSDestination(clientConnection)

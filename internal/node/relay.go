@@ -1,4 +1,4 @@
-package main
+package node
 
 import (
 	"context"
@@ -8,19 +8,19 @@ import (
 	"net"
 	"time"
 
-	"bettor/src/internal/wire"
+	"bettor/internal/wire"
 	"github.com/libp2p/go-libp2p/core/network"
 )
 
 const relayProtocol = "/bettor/onion/2"
 
 type hopCommand struct {
-	Next        *workTicket
+	Next        *WorkTicket
 	Destination string
 }
 
-func (localNode *relayNode) openRelayStream(ctx context.Context, identityRound *relayIdentityRound, nextRelay workTicket) (net.Conn, error) {
-	if err := localNode.host.Connect(ctx, ticketPeerAddress(nextRelay)); err != nil {
+func (localNode *RelayNode) openRelayStream(ctx context.Context, identityRound *RelayIdentityRound, nextRelay WorkTicket) (net.Conn, error) {
+	if err := localNode.host.Connect(ctx, TicketPeerAddress(nextRelay)); err != nil {
 		return nil, err
 	}
 	stream, err := localNode.host.NewStream(ctx, nextRelay.Peer, relayProtocol)
@@ -58,15 +58,15 @@ func forwardBidirectionalTraffic(firstConnection, secondConnection net.Conn) {
 	<-done
 }
 
-func (localNode *relayNode) handleRelayStream(identityRound *relayIdentityRound, stream network.Stream) error {
-	var caller workTicket
+func (localNode *RelayNode) handleRelayStream(identityRound *RelayIdentityRound, stream network.Stream) error {
+	var caller WorkTicket
 	if err := wire.ReadFrame(stream, &caller); err != nil {
 		return err
 	}
 	if caller.Peer != stream.Conn().RemotePeer() {
 		return errors.New("relay caller mismatch")
 	}
-	if err := identityRound.admitVerifiedRelay(caller); err != nil {
+	if err := identityRound.AdmitVerifiedRelay(caller); err != nil {
 		return err
 	}
 	layer := tls.Server(streamConn{stream}, &tls.Config{MinVersion: tls.VersionTLS13, Certificates: []tls.Certificate{localNode.cert}, SessionTicketsDisabled: true})
@@ -87,7 +87,7 @@ func (localNode *relayNode) handleRelayStream(identityRound *relayIdentityRound,
 		if command.Next.Peer == caller.Peer {
 			return errors.New("adjacent relay repeated")
 		}
-		if err = identityRound.admitVerifiedRelay(*command.Next); err == nil {
+		if err = identityRound.AdmitVerifiedRelay(*command.Next); err == nil {
 			next, err = localNode.openRelayStream(ctx, identityRound, *command.Next)
 		}
 	case command.Next == nil && command.Destination != "":
