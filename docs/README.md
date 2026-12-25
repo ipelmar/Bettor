@@ -111,11 +111,13 @@ Test Relaytor with `./scripts/test.sh -run TestRelaytor`. The suite uses real Ka
 
 ### Local Relaytor API
 
-A running Bettor worker serves the version 1 Relaytor API at `<node-data>/control/relaytor.sock`. The containing directory is owner-only and the socket uses mode `0600`. The default is `~/.local/share/bettor/control/relaytor.sock` unless you set `XDG_DATA_HOME` or `-data`. Restart older workers after updating. The local API uses the worker's existing ticket and relay discovery. It does not require SOCKS access.
+A running Bettor worker serves its versioned local stream API at `<node-data>/control/relaytor.sock`. The containing directory is owner-only and the socket uses mode `0600`. The default is `~/.local/share/bettor/control/relaytor.sock` unless you set `XDG_DATA_HOME` or `-data`. Restart older workers after updating. The local API uses the worker's existing ticket and relay discovery. It does not require SOCKS access.
 
-[Signalator](https://github.com/ipelmar/Signalator) is a separate CLI chat client for this socket. It manages contacts and handles user input. Bettor retains the private contact key, publishes and looks up encrypted offers through Relaytor circuits, and authenticates the remote contact before forwarding local messages. See the [Signalator API guide](https://github.com/ipelmar/Signalator/blob/main/docs/README.md#local-api) for request and event formats.
+[Relaytor](https://github.com/ipelmar/Relaytor) is the public Go client library for the socket. Its `Client` API creates invites, checks the encrypted inbox, starts calls, and returns a raw `net.Conn`-compatible session. [Signalator](https://github.com/ipelmar/Signalator) uses that package and does not depend on Bettor internals. Bettor currently retains the private contact key and implements encrypted DHT notices, meeting setup, and contact authentication behind the local API.
 
-The local API accepts `incoming` for one inbox scan and `ring` to publish a notice and start an outgoing call. `incoming` returns `waiting` or an `incoming` event with the sealed invite and authenticated caller ID. Signalator polls `incoming` while its Calls screen is active.
+Version 2 uses newline-delimited JSON control events and bounded base64 data frames. Once Bettor sends a `connected` event, applications exchange arbitrary bytes with `data` frames. The Relaytor library hides those frames and exposes `Read`, `Write`, `Close`, and deadline methods. Bettor keeps the older version 1 line-chat protocol for compatibility.
+
+The API accepts `incoming` for one inbox scan and `ring` to publish a notice and start an outgoing call. `incoming` returns `waiting` or an `incoming` event with the sealed invite and authenticated caller ID. Signalator polls `incoming` while its Calls screen is active.
 
 ## Connection recovery
 
