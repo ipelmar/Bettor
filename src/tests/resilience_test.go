@@ -1,8 +1,8 @@
 package tests
 
 import (
-	"bettor/internal/chain"
-	"bettor/internal/node"
+	"bettor/src/internal/chain"
+	"bettor/src/internal/node"
 
 	"context"
 	"encoding/binary"

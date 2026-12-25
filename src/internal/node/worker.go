@@ -1,7 +1,7 @@
 package node
 
 import (
-	"bettor/internal/randomx"
+	"bettor/src/internal/randomx"
 	"context"
 	"errors"
 	"log"

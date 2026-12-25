@@ -1,7 +1,7 @@
 package node
 
 import (
-	"bettor/internal/control"
+	"bettor/src/internal/control"
 
 	"context"
 	"encoding/json"

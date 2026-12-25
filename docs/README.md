@@ -25,14 +25,14 @@ The installer checks RandomX against a known hash. If needed, it builds the pinn
 | --- | --- |
 | [`src/main.go`](../src/main.go) | Executable entry point used by `go run ./src` and the installer. |
 | [`src/cli/`](../src/cli/) | Command flags, dashboard, line console, and attachment to the background node. |
-| [`internal/node/`](../internal/node/) | Worker startup, ticket lifecycle, discovery, circuit forwarding, SOCKS, and background service controls. |
-| [`internal/chain/`](../internal/chain/) and [`internal/randomx/`](../internal/randomx/) | Monero header retrieval and native proof-of-work hashing. |
-| [`internal/control/`](../internal/control/) | Request and reply types and a client for the local node socket. |
-| [`internal/wire/`](../internal/wire/) and [`internal/netpolicy/`](../internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
-| [`tests/`](../tests/) | Protocol, recovery, session, and native network tests. |
+| [`src/internal/node/`](../src/internal/node/) | Worker startup, ticket lifecycle, discovery, circuit forwarding, SOCKS, and background service controls. |
+| [`src/internal/chain/`](../src/internal/chain/) and [`src/internal/randomx/`](../src/internal/randomx/) | Monero header retrieval and native proof-of-work hashing. |
+| [`src/internal/control/`](../src/internal/control/) | Request and reply types and a client for the local node socket. |
+| [`src/internal/wire/`](../src/internal/wire/) and [`src/internal/netpolicy/`](../src/internal/netpolicy/) | Frame and cell encoding, and public IP address policy. |
+| [`src/tests/`](../src/tests/) | Protocol, recovery, session, and native network tests. |
 | [`scripts/`](../scripts/) | Build, install, and test entry points. |
 
-The CLI passes a worker configuration into the node package. The dashboard communicates with a running worker through the local control socket. Tests import the internal packages and use the normal protocol handlers with simulated transports or fixtures. All packages share the root Go module.
+The CLI passes a worker configuration into the node package. The dashboard communicates with a running worker through the local control socket. Tests import the internal packages and use the normal protocol handlers with simulated transports or fixtures. The tests live under `src/` so they can import `src/internal/` under Go’s internal package rule. All packages share the root Go module.
 
 ## Build and test
 

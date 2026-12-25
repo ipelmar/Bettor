@@ -1,8 +1,8 @@
 package cli
 
 import (
-	"bettor/internal/control"
-	"bettor/internal/node"
+	"bettor/src/internal/control"
+	"bettor/src/internal/node"
 
 	"context"
 	"fmt"

@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net"
 
-	"bettor/internal/netpolicy"
+	"bettor/src/internal/netpolicy"
 )
 
 func (localNode *RelayNode) dialExitDestination(ctx context.Context, destination string) (net.Conn, error) {

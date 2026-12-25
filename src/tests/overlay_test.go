@@ -1,9 +1,9 @@
 package tests
 
 import (
-	"bettor/internal/chain"
-	"bettor/internal/node"
-	"bettor/internal/randomx"
+	"bettor/src/internal/chain"
+	"bettor/src/internal/node"
+	"bettor/src/internal/randomx"
 
 	"bytes"
 	"context"

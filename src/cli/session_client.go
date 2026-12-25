@@ -13,7 +13,7 @@ import (
 	"syscall"
 	"time"
 
-	"bettor/internal/control"
+	"bettor/src/internal/control"
 	"golang.org/x/sys/unix"
 )
 

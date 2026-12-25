@@ -8,7 +8,7 @@ import (
 	"net"
 	"time"
 
-	"bettor/internal/wire"
+	"bettor/src/internal/wire"
 	"github.com/libp2p/go-libp2p/core/network"
 )
 

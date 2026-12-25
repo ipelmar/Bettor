@@ -14,7 +14,7 @@ import (
 	"strings"
 	"time"
 
-	"bettor/internal/netpolicy"
+	"bettor/src/internal/netpolicy"
 )
 
 type HeaderSource struct {

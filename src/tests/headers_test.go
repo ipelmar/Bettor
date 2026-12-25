@@ -8,8 +8,8 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"bettor/internal/chain"
-	"bettor/internal/node"
+	"bettor/src/internal/chain"
+	"bettor/src/internal/node"
 )
 
 type testTransport func(*http.Request) (*http.Response, error)

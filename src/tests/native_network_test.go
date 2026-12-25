@@ -3,8 +3,8 @@
 package tests
 
 import (
-	"bettor/internal/node"
-	"bettor/internal/randomx"
+	"bettor/src/internal/node"
+	"bettor/src/internal/randomx"
 
 	"os"
 	"testing"

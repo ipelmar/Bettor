@@ -1,8 +1,8 @@
 package node
 
 import (
-	"bettor/internal/chain"
-	"bettor/internal/randomx"
+	"bettor/src/internal/chain"
+	"bettor/src/internal/randomx"
 	"bytes"
 	"context"
 	"errors"

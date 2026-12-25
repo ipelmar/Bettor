@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"bettor/internal/chain"
+	"bettor/src/internal/chain"
 )
 
 func followHeaders(ctx context.Context, endpoint string) {

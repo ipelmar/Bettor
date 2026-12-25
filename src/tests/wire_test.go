@@ -6,7 +6,7 @@ import (
 	"net"
 	"testing"
 
-	"bettor/internal/wire"
+	"bettor/src/internal/wire"
 )
 
 func TestCellBoundaries(t *testing.T) {
