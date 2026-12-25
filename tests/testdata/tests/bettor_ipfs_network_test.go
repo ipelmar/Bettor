@@ -34,7 +34,10 @@ func TestBettorIPFSBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testin
 	root := t.TempDir()
 	aliceData, bobData := filepath.Join(root, "alice"), filepath.Join(root, "bob")
 	inputPath := filepath.Join(root, "payload.bin")
-	payload := []byte("a raw CID block sent through Relaytor over Bettor simulated circuits")
+	payload := make([]byte, 300*1024+517)
+	for index := range payload {
+		payload[index] = byte(index*29 + 11)
+	}
 	if err := os.WriteFile(inputPath, payload, 0600); err != nil {
 		t.Fatal(err)
 	}
@@ -114,7 +117,7 @@ func TestBettorIPFSBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testin
 	}
 	catOutput, err := command(bobSocket, bobData, "cat", cid).CombinedOutput()
 	if err != nil || !bytes.Equal(catOutput, payload) {
-		t.Fatalf("fetched bytes mismatch: err=%v got=%q want=%q", err, catOutput, payload)
+		t.Fatalf("fetched bytes mismatch: err=%v got %d bytes, want %d", err, len(catOutput), len(payload))
 	}
 	if directories[0].writes.Load()+directories[1].writes.Load() == 0 || directories[0].reads.Load()+directories[1].reads.Load() == 0 {
 		t.Fatal("provider lookup or announcement did not use terminal-relay DHT operations")
