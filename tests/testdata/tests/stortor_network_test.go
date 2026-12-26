@@ -106,6 +106,77 @@ func TestStorTorBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testing.T
 	case <-ctx.Done():
 		t.Fatalf("provider service did not become ready: %v", ctx.Err())
 	}
+	bobStatus, err := command(bobSocket, bobData, "status").CombinedOutput()
+	if err != nil {
+		t.Fatalf("Bob status: %v\n%s", err, bobStatus)
+	}
+	var bobPeerID string
+	for _, line := range strings.Split(string(bobStatus), "\n") {
+		if strings.HasPrefix(line, "Bettor peer ID: ") {
+			bobPeerID = strings.TrimSpace(strings.TrimPrefix(line, "Bettor peer ID: "))
+		}
+	}
+	if bobPeerID == "" {
+		t.Fatalf("Bob Bettor peer ID missing from status: %q", bobStatus)
+	}
+	bobServe := command(bobSocket, bobData, "serve", "--accept-replication", "--max-replica-bytes", "1048576")
+	bobServeOutput, err := bobServe.StdoutPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	bobServeErrors, err := bobServe.StderrPipe()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := bobServe.Start(); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = bobServe.Process.Kill()
+		_ = bobServe.Wait()
+	})
+	bobReady := make(chan string, 1)
+	go func() {
+		scanner := bufio.NewScanner(bobServeErrors)
+		for scanner.Scan() {
+			errorLines <- scanner.Text()
+		}
+	}()
+	go func() {
+		scanner := bufio.NewScanner(bobServeOutput)
+		for scanner.Scan() {
+			line := scanner.Text()
+			if strings.Contains(line, "Serving Bettor peer ") {
+				bobReady <- line
+				return
+			}
+		}
+		bobReady <- "replica service exited before becoming ready"
+	}()
+	select {
+	case line := <-bobReady:
+		if !strings.Contains(line, bobPeerID) || !strings.Contains(line, "accepted: true") {
+			t.Fatalf("unexpected replica service readiness line %q", line)
+		}
+	case <-ctx.Done():
+		t.Fatalf("replica service did not become ready: %v", ctx.Err())
+	}
+	replicationOutput, err := command(aliceSocket, aliceData, "replicate", cid, bobPeerID).CombinedOutput()
+	if err != nil {
+		var reported []string
+		for len(errorLines) != 0 {
+			reported = append(reported, <-errorLines)
+		}
+		t.Fatalf("replicate through Relaytor: %v\n%s\nprovider service errors: %s", err, replicationOutput, strings.Join(reported, " | "))
+	}
+	bobPins, err := command(bobSocket, bobData, "pins").CombinedOutput()
+	if err != nil || !strings.Contains(string(bobPins), cid) {
+		t.Fatalf("replica was not pinned at Bob: %v\n%s", err, bobPins)
+	}
+	replicaStatus, err := command(aliceSocket, aliceData, "replicas", cid).CombinedOutput()
+	if err != nil || !strings.Contains(string(replicaStatus), bobPeerID) || !strings.Contains(string(replicaStatus), "pinned") {
+		t.Fatalf("replica status did not confirm Bob's pin: %v\n%s", err, replicaStatus)
+	}
 
 	publicationOutput, err := command(aliceSocket, aliceData, "name", "publish", cid).CombinedOutput()
 	if err != nil {
