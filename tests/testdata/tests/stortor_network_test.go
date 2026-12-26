@@ -119,7 +119,7 @@ func TestStorTorBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testing.T
 	if bobPeerID == "" {
 		t.Fatalf("Bob Bettor peer ID missing from status: %q", bobStatus)
 	}
-	bobServe := command(bobSocket, bobData, "serve", "--accept-replication", "--max-replica-bytes", "1048576")
+	bobServe := command(bobSocket, bobData, "serve")
 	bobServeOutput, err := bobServe.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)
@@ -155,13 +155,13 @@ func TestStorTorBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testing.T
 	}()
 	select {
 	case line := <-bobReady:
-		if !strings.Contains(line, bobPeerID) || !strings.Contains(line, "accepted: true") {
+		if !strings.Contains(line, bobPeerID) {
 			t.Fatalf("unexpected replica service readiness line %q", line)
 		}
 	case <-ctx.Done():
 		t.Fatalf("replica service did not become ready: %v", ctx.Err())
 	}
-	replicationOutput, err := command(aliceSocket, aliceData, "replicate", cid, bobPeerID).CombinedOutput()
+	replicationOutput, err := command(bobSocket, bobData, "replicate", cid, alicePeerID).CombinedOutput()
 	if err != nil {
 		var reported []string
 		for len(errorLines) != 0 {
