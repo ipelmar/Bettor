@@ -107,6 +107,15 @@ func TestBettorIPFSBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testin
 		t.Fatalf("provider service did not become ready: %v", ctx.Err())
 	}
 
+	publicationOutput, err := command(aliceSocket, aliceData, "name", "publish", cid).CombinedOutput()
+	if err != nil {
+		t.Fatalf("IPNS publication: %v %s", err, publicationOutput)
+	}
+	publishedName := strings.TrimSpace(string(publicationOutput))
+	resolutionOutput, err := command(bobSocket, bobData, "name", "resolve", publishedName, alicePeerID).CombinedOutput()
+	if err != nil || strings.TrimSpace(string(resolutionOutput)) != "/ipfs/"+cid {
+		t.Fatalf("IPNS resolution: %v %s", err, resolutionOutput)
+	}
 	getOutput, err := command(bobSocket, bobData, "get", cid, alicePeerID).CombinedOutput()
 	if err != nil {
 		var reported []string
