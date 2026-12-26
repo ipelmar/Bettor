@@ -17,6 +17,8 @@ type CellConn struct {
 	net.Conn
 	readMutex, writeMutex sync.Mutex
 	pending               []byte
+	readCell              [cellSize]byte
+	readOffset            int
 }
 
 func (connection *CellConn) Read(buffer []byte) (int, error) {
@@ -26,10 +28,13 @@ func (connection *CellConn) Read(buffer []byte) (int, error) {
 	connection.readMutex.Lock()
 	defer connection.readMutex.Unlock()
 	if len(connection.pending) == 0 {
-		var cell [cellSize]byte
-		if _, err := io.ReadFull(connection.Conn, cell[:]); err != nil {
+		count, err := io.ReadFull(connection.Conn, connection.readCell[connection.readOffset:])
+		connection.readOffset += count
+		if err != nil {
 			return 0, err
 		}
+		connection.readOffset = 0
+		cell := connection.readCell
 		size := int(binary.BigEndian.Uint16(cell[:2]))
 		if size == 0 || size > cellSize-2 {
 			return 0, errors.New("invalid onion data cell")
