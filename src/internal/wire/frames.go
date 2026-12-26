@@ -16,12 +16,19 @@ func WriteFrame(writer io.Writer, message any) error {
 	if len(payload) > 128<<10 {
 		return errors.New("frame too large")
 	}
-	_, err = writer.Write(binary.BigEndian.AppendUint32(nil, uint32(len(payload))))
-	if err != nil {
-		return err
+	packet := binary.BigEndian.AppendUint32(nil, uint32(len(payload)))
+	packet = append(packet, payload...)
+	for len(packet) > 0 {
+		written, err := writer.Write(packet)
+		if err != nil {
+			return err
+		}
+		if written <= 0 || written > len(packet) {
+			return io.ErrShortWrite
+		}
+		packet = packet[written:]
 	}
-	_, err = writer.Write(payload)
-	return err
+	return nil
 }
 
 // ReadFrame decodes a bounded JSON message from its length-prefixed frame.
