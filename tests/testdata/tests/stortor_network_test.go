@@ -14,19 +14,19 @@ import (
 	"time"
 )
 
-func TestBettorIPFSBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testing.T) {
-	projectDirectory := os.Getenv("BETTOR_TEST_BETTOR_IPFS_DIR")
+func TestStorTorBlockTransferUsesRelaytorOverSimulatedBettorNetwork(t *testing.T) {
+	projectDirectory := os.Getenv("BETTOR_TEST_STORTOR_DIR")
 	if projectDirectory == "" {
-		t.Skip("set BETTOR_TEST_BETTOR_IPFS_DIR to the Bettor-IPFS checkout")
+		t.Skip("set BETTOR_TEST_STORTOR_DIR to the StorTor checkout")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	defer cancel()
 
-	binary := filepath.Join(t.TempDir(), "bettor-ipfs")
-	build := exec.CommandContext(ctx, "go", "build", "-o", binary, "./src/cmd/bettor-ipfs")
+	binary := filepath.Join(t.TempDir(), "stortor")
+	build := exec.CommandContext(ctx, "go", "build", "-o", binary, "./src/cmd/stortor")
 	build.Dir = projectDirectory
 	if output, err := build.CombinedOutput(); err != nil {
-		t.Fatalf("build Bettor-IPFS: %v\n%s", err, output)
+		t.Fatalf("build StorTor: %v\n%s", err, output)
 	}
 
 	alice, bob, _, directories := relaytorTestNetwork(t, ctx)

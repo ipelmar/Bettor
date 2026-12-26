@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const ProviderNamespace = "bettor-ipfs"
+const ProviderNamespace = "stortor"
 const ProviderRecordLifetime = 24 * time.Hour
 const MaxProviderRecordSize = 64 << 10
 
@@ -41,7 +41,7 @@ type ProviderValidator struct{}
 
 func (ProviderValidator) Validate(key string, data []byte) error {
 	if !IsProviderKey(key) || len(data) == 0 || len(data) > MaxProviderRecordSize {
-		return errors.New("invalid Bettor-IPFS provider record")
+		return errors.New("invalid StorTor provider record")
 	}
 	var record ProviderRecord
 	if err := json.Unmarshal(data, &record); err != nil {
@@ -49,7 +49,7 @@ func (ProviderValidator) Validate(key string, data []byte) error {
 	}
 	now := time.Now()
 	if record.Issued > now.Add(time.Minute).UnixNano() || record.Expires <= now.UnixNano() || record.Expires <= record.Issued || record.Expires-record.Issued > int64(ProviderRecordLifetime) {
-		return errors.New("expired Bettor-IPFS provider record")
+		return errors.New("expired StorTor provider record")
 	}
 	public, err := base64.RawURLEncoding.DecodeString(record.PublicKey)
 	if err != nil || len(public) != ed25519.PublicKeySize {

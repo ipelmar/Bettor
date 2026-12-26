@@ -90,7 +90,7 @@ func (localNode *RelayNode) handleCircuitCommand(identity *RelayIdentityRound, l
 		return localNode.prepareReceiveCircuit(trafficContext, connection)
 	case "provider-publish", "provider-lookup":
 		if command.Handle != ([32]byte{}) || !directoryrecords.IsProviderKey(command.Mailbox) {
-			return errors.New("invalid Bettor-IPFS provider key")
+			return errors.New("invalid StorTor provider key")
 		}
 		directory := localNode.directory.Load()
 		if directory == nil {
