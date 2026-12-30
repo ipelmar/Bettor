@@ -152,3 +152,21 @@ For nodes on different machines, use reachable listening addresses or supply an 
 `./scripts/test.sh` exercises four libp2p mock hosts, real BLS and TLS operations, verified discovery, SOCKS negotiation and bidirectional traffic through three relays. It also checks malformed tickets, incorrect hop keys, header selection, difficulty byte order, XOR selection and cell boundaries. The ordinary suite uses an in-memory work function. Set `BETTOR_TEST_RANDOMX=1` to run the separate native known-answer test.
 
 Proof of work sets a cost per ticket. A single operator can still mine multiple identities and operate several hops. Transport IDs and addresses are visible across epochs. Fixed-size data cells still expose timing and volume, and the exit can read application plaintext. The prototype lacks Tor's persistent entry guards and comparable traffic-analysis defenses. Its anonymity and Sybil resistance have not been independently evaluated.
+
+## Installation and upgrades
+
+The installer builds and checks RandomX when needed, and installs the executable at `~/.local/bin/bettor` by default. Git, CMake, Go and a C++ toolchain must already be installed. `scripts/build.sh` only builds the executable; use `scripts/install.sh` for a usable installation.
+
+Replacing the binary does not restart an existing background worker. After upgrading, detach the dashboard, then run:
+
+```sh
+~/.local/bin/bettor -stop
+~/.local/bin/bettor -check-randomx
+~/.local/bin/bettor
+```
+
+A successful RandomX check exits silently. If it succeeds but the dashboard still reports a missing library, restart the background worker using the installed binary. Zero verified peers is a separate discovery problem: configure a reachable bootstrap peer or use Routor's isolated Docker demo.
+
+## Next reliability work
+
+Priorities are clearer startup diagnostics for missing dependencies, headers and bootstrap peers; a documented upgrade/restart workflow that preserves configuration; and longer network tests covering relay churn, header outages and simultaneous endpoint restarts. Existing circuit setup retries and ticket-renewal tolerance do not migrate arbitrary SOCKS connections after their underlying path breaks. Relaytor provides recovery for applications using its session API.

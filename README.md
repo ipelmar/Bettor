@@ -38,6 +38,8 @@ With a suitable exit available, try:
 curl --noproxy '' --socks5-hostname 127.0.0.1:1080 https://example.com/
 ```
 
+The installer also installs RandomX if needed. After an upgrade, run `bettor -stop` and reopen `bettor` so the background worker uses the new binary. Check the library with `~/.local/bin/bettor -check-randomx`. Building alone does not install the library.
+
 ## Developer quick start
 
 ```sh
