@@ -34,6 +34,11 @@ type WorkTicket struct {
 }
 
 func (relayTicket WorkTicket) RoutingID() [32]byte {
+	var proof [96]byte
+	if len(relayTicket.Proof) <= hex.EncodedLen(len(proof)) {
+		size, _ := hex.Decode(proof[:], []byte(relayTicket.Proof))
+		return sha256.Sum256(proof[:size])
+	}
 	encoded, _ := hex.DecodeString(relayTicket.Proof)
 	return sha256.Sum256(encoded)
 }

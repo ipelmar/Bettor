@@ -228,9 +228,28 @@ func TestNearestFiftyAndPath(t *testing.T) {
 		all = append(all, node.WorkTicket{Proof: fmt.Sprintf("%0192x", i), Peer: peer.ID(fmt.Sprintf("relay%d", i)), Exit: true})
 	}
 	target := all[80].RoutingID()
-	near := node.NearestRelayTickets(append([]node.WorkTicket(nil), all...), target)
+	candidates := append([]node.WorkTicket(nil), all...)
+	near := node.NearestRelayTickets(candidates, target)
 	if len(near) != 50 || near[0] != all[80] {
 		t.Fatal("nearest lookup returned wrong peers")
+	}
+	for index := range all {
+		if candidates[index] != all[index] {
+			t.Fatal("nearest lookup modified the larger candidate set")
+		}
+	}
+	last := node.XorDistance(near[len(near)-1].RoutingID(), target)
+	for _, candidate := range all {
+		distance := node.XorDistance(candidate.RoutingID(), target)
+		if bytes.Compare(distance[:], last[:]) < 0 {
+			inTop := false
+			for _, ticket := range near {
+				inTop = inTop || ticket == candidate
+			}
+			if !inTop {
+				t.Fatal("closer ticket was excluded")
+			}
+		}
 	}
 	for i := 1; i < len(near); i++ {
 		a := node.XorDistance(near[i-1].RoutingID(), target)

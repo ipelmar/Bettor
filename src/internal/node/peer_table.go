@@ -1,13 +1,14 @@
 package node
 
 import (
-	"bettor/src/internal/chain"
-	"bettor/src/internal/randomx"
 	"bytes"
 	"context"
 	"errors"
 	"slices"
 	"sync"
+
+	"bettor/src/internal/chain"
+	"bettor/src/internal/randomx"
 
 	"github.com/libp2p/go-libp2p/core/peer"
 )
@@ -41,23 +42,38 @@ func XorDistance(firstDistance, secondDistance [32]byte) (distance [32]byte) {
 }
 func NearestRelayTickets(peers []WorkTicket, target [32]byte) []WorkTicket {
 	type rankedTicket struct {
-		ticket   WorkTicket
+		index    int
 		distance [32]byte
 	}
-	ranked := make([]rankedTicket, len(peers))
-	for index, ticket := range peers {
-		ranked[index] = rankedTicket{ticket: ticket, distance: XorDistance(ticket.RoutingID(), target)}
-	}
-	slices.SortFunc(ranked, func(first, second rankedTicket) int {
-		return bytes.Compare(first.distance[:], second.distance[:])
-	})
-	for index, entry := range ranked {
-		peers[index] = entry.ticket
+	var slots [maxLookupPeers]rankedTicket
+	ranked := slots[:0]
+	for index := range peers {
+		distance := XorDistance(peers[index].RoutingID(), target)
+		if len(ranked) == cap(ranked) && bytes.Compare(distance[:], ranked[len(ranked)-1].distance[:]) >= 0 {
+			continue
+		}
+		position, _ := slices.BinarySearchFunc(ranked, distance, func(ticket rankedTicket, target [32]byte) int {
+			return bytes.Compare(ticket.distance[:], target[:])
+		})
+		if len(ranked) < cap(ranked) {
+			ranked = ranked[:len(ranked)+1]
+		}
+		copy(ranked[position+1:], ranked[position:])
+		ranked[position] = rankedTicket{index: index, distance: distance}
 	}
 	if len(peers) > maxLookupPeers {
-		return peers[:maxLookupPeers]
+		nearest := make([]WorkTicket, len(ranked))
+		for index, entry := range ranked {
+			nearest[index] = peers[entry.index]
+		}
+		return nearest
 	}
-	return peers
+	var nearest [maxLookupPeers]WorkTicket
+	for index, entry := range ranked {
+		nearest[index] = peers[entry.index]
+	}
+	copy(peers, nearest[:len(ranked)])
+	return peers[:len(ranked)]
 }
 func (identityRound *RelayIdentityRound) VerifiedPeerCount() int {
 	identityRound.mu.Lock()
