@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"sort"
+	"slices"
 	"sync"
 
 	"github.com/libp2p/go-libp2p/core/peer"
@@ -40,11 +40,20 @@ func XorDistance(firstDistance, secondDistance [32]byte) (distance [32]byte) {
 	return
 }
 func NearestRelayTickets(peers []WorkTicket, target [32]byte) []WorkTicket {
-	sort.Slice(peers, func(index, otherIndex int) bool {
-		firstDistance := XorDistance(peers[index].RoutingID(), target)
-		secondDistance := XorDistance(peers[otherIndex].RoutingID(), target)
-		return bytes.Compare(firstDistance[:], secondDistance[:]) < 0
+	type rankedTicket struct {
+		ticket   WorkTicket
+		distance [32]byte
+	}
+	ranked := make([]rankedTicket, len(peers))
+	for index, ticket := range peers {
+		ranked[index] = rankedTicket{ticket: ticket, distance: XorDistance(ticket.RoutingID(), target)}
+	}
+	slices.SortFunc(ranked, func(first, second rankedTicket) int {
+		return bytes.Compare(first.distance[:], second.distance[:])
 	})
+	for index, entry := range ranked {
+		peers[index] = entry.ticket
+	}
 	if len(peers) > maxLookupPeers {
 		return peers[:maxLookupPeers]
 	}
@@ -57,11 +66,11 @@ func (identityRound *RelayIdentityRound) VerifiedPeerCount() int {
 }
 func (identityRound *RelayIdentityRound) ClosestRelayTickets(target [32]byte) []WorkTicket {
 	identityRound.mu.Lock()
-	defer identityRound.mu.Unlock()
 	relayTickets := make([]WorkTicket, 0, len(identityRound.peers))
 	for _, candidateTicket := range identityRound.peers {
 		relayTickets = append(relayTickets, candidateTicket)
 	}
+	identityRound.mu.Unlock()
 	return NearestRelayTickets(relayTickets, target)
 }
 func (identityRound *RelayIdentityRound) AdmitVerifiedRelay(candidateTicket WorkTicket) error {
@@ -86,10 +95,13 @@ func (identityRound *RelayIdentityRound) AdmitVerifiedRelay(candidateTicket Work
 	}
 	identityRound.mu.Lock()
 	defer identityRound.mu.Unlock()
+	if err := identityRound.Err(); err != nil {
+		return err
+	}
 	if _, ok := identityRound.findWorkAnchor(candidateTicket.Anchor); !ok {
 		return errors.New("expired anchor")
 	}
-	if len(identityRound.peers) >= 4096 && !ok {
+	if _, present := identityRound.peers[candidateTicket.Peer]; len(identityRound.peers) >= 4096 && !present {
 		return errors.New("epoch routing table full")
 	}
 	identityRound.peers[candidateTicket.Peer] = candidateTicket

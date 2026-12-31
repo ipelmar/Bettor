@@ -89,7 +89,7 @@ func attachToBackgroundNode(data string, shutdown bool) error {
 		if err != nil {
 			return err
 		}
-		cmd := exec.Command(exe, append(os.Args[1:], "-background-worker")...)
+		cmd := exec.Command(exe, append([]string{"-background-worker"}, os.Args[1:]...)...)
 		cmd.Stdout = file
 		cmd.Stderr = file
 		cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
@@ -130,8 +130,11 @@ func attachToBackgroundNode(data string, shutdown bool) error {
 	if err := c.request("status", 0); err != nil {
 		return err
 	}
-	if err := c.run(); err != nil && !errors.Is(err, io.EOF) {
+	if err := c.run(); err != nil && ctx.Err() == nil && !errors.Is(err, io.EOF) {
 		return err
+	}
+	if ctx.Err() != nil {
+		return nil
 	}
 	if err := c.request("detach", 0); err != nil {
 		return err

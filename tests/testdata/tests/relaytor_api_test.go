@@ -52,8 +52,9 @@ func TestRoutorCLIOverRelaytor(t *testing.T) {
 	alice, bob, _, _ := relaytorTestNetwork(t, ctx)
 	aliceSocket := startChatTestSocket(t, ctx, alice)
 	bobSocket := startChatTestSocket(t, ctx, bob)
+	dataPerEndpoint := map[string]string{aliceSocket: t.TempDir(), bobSocket: t.TempDir()}
 	command := func(socket string, args ...string) *exec.Cmd {
-		return exec.CommandContext(ctx, binary, append([]string{"-socket", socket}, args...)...)
+		return exec.CommandContext(ctx, binary, append([]string{"-socket", socket, "-data", dataPerEndpoint[socket]}, args...)...)
 	}
 	id, err := command(bobSocket, "id").CombinedOutput()
 	if err != nil {
@@ -109,7 +110,7 @@ func TestRoutorCLIOverRelaytor(t *testing.T) {
 	recipient := start(bobSocket, "join", inviteFile)
 	waitLine(recipient.status, "Connected to")
 	waitLine(sender.status, "Connected to")
-	if _, err := io.WriteString(sender.input, "Hello from Routor Alice\n"); err != nil {
+	if _, err := io.WriteString(sender.input, "invalid\tmessage\nHello from Routor Alice\n"); err != nil {
 		t.Fatal(err)
 	}
 	waitLine(recipient.output, "peer> Hello from Routor Alice")

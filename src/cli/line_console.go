@@ -13,9 +13,11 @@ import (
 func (p *console) runLineConsole() error {
 	fmt.Println("BETTOR  /  NETWORK CONSOLE\n[m] Mining & identity   [v] Network visibility   [p] SOCKS port\n[check HOST:PORT] Open a circuit   [h N] Circuit hops   [s] Status   [q] Detach\nEnter a command and press Return.")
 	commands := make(chan string)
+	scanResult := make(chan error, 1)
 	go func() {
 		defer close(commands)
 		scanner := bufio.NewScanner(os.Stdin)
+		defer func() { scanResult <- scanner.Err() }()
 		for scanner.Scan() {
 			select {
 			case commands <- scanner.Text():
@@ -41,7 +43,7 @@ func (p *console) runLineConsole() error {
 		case <-ticker.C:
 		case line, ok := <-commands:
 			if !ok {
-				return nil
+				return <-scanResult
 			}
 			args := strings.Fields(line)
 			if len(args) == 0 {
