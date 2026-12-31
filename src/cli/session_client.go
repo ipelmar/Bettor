@@ -56,6 +56,13 @@ func attachToBackgroundNode(data string, shutdown bool) error {
 			fmt.Println("Node is already stopped.")
 			return nil
 		}
+		if info, statErr := os.Lstat(socket); statErr == nil {
+			if info.Mode()&os.ModeSocket == 0 {
+				return fmt.Errorf("control socket path is occupied by a non-socket: %s", socket)
+			}
+		} else if !errors.Is(statErr, os.ErrNotExist) {
+			return statErr
+		}
 		if err := os.Remove(socket); err != nil && !errors.Is(err, os.ErrNotExist) {
 			return err
 		}

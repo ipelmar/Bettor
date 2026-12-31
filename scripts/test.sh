@@ -1,6 +1,16 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd -- "$(dirname -- "$0")/.."
+for checkout_variable in BETTOR_TEST_RELAYTOR_DIR BETTOR_TEST_STORTOR_DIR; do
+    checkout=${!checkout_variable:-}
+    if [[ -n $checkout ]]; then
+        if ! absolute_checkout=$(cd -- "$checkout" && pwd -P); then
+            printf 'Invalid checkout in %s: %s\n' "$checkout_variable" "$checkout" >&2
+            exit 1
+        fi
+        export "$checkout_variable=$absolute_checkout"
+    fi
+done
 if [[ ${BETTOR_TEST_RANDOMX:-} == 1 ]]; then
     libdir="${BETTOR_BIN_DIR:-$HOME/.local/bin}/../lib/bettor"
     if [[ -f "$libdir/librandomx.so" ]]; then
