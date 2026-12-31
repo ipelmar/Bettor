@@ -36,7 +36,7 @@ func (localNode *RelayNode) ServeCircuitAPI(ctx context.Context, listener net.Li
 	return circuitapi.Serve(ctx, listener, localNode.circuitBackend())
 }
 
-func (localNode *RelayNode) startCircuitAPI(ctx context.Context, dataDirectory string) (func(), error) {
+func (localNode *RelayNode) startCircuitAPI(ctx context.Context, dataDirectory string, circuitLimit int) (func(), error) {
 	directory := filepath.Join(dataDirectory, "control")
 	if err := os.MkdirAll(directory, 0700); err != nil {
 		return nil, err
@@ -72,6 +72,7 @@ func (localNode *RelayNode) startCircuitAPI(ctx context.Context, dataDirectory s
 		return nil, err
 	}
 	backend := localNode.circuitBackend()
+	backend.CircuitLimit = circuitLimit
 	apiContext, cancel := context.WithCancel(ctx)
 	done := make(chan struct{})
 	go func() {

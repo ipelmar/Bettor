@@ -32,7 +32,7 @@ func testRawSessionStreamsArbitraryBytes(t *testing.T, action string) {
 	serverDone := make(chan struct{})
 	go func() {
 		defer close(serverDone)
-		serveClient(context.Background(), localServer, backend)
+		serveClient(context.Background(), localServer, backend, make(chan struct{}, DefaultCircuitLimit))
 	}()
 
 	encoder := json.NewEncoder(localClient)

@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bettor/src/internal/chain"
+	"bettor/src/internal/circuitapi"
 	"bettor/src/internal/node"
 	"bettor/src/internal/randomx"
 
@@ -25,6 +26,7 @@ func Run() error {
 	internet := flag.Bool("exit", false, "accept public Internet exit traffic on TCP ports 80 and 443")
 	interactive := flag.Bool("interactive", false, "open the network control panel")
 	checkRandomX := flag.Bool("check-randomx", false, "check the installed mining library and exit")
+	circuitLimit := flag.Int("max-circuits", circuitapi.DefaultCircuitLimit, "maximum concurrent local circuit API streams (1–512)")
 	hops := flag.Int("hops", node.DefaultHops, "circuit hops including the exit (1-8)")
 	headersOnly := flag.Bool("follow-headers", false, "follow Monero headers without mining or starting a relay")
 	benchmark := flag.Bool("benchmark-mining", false, "measure local RandomX speed and expected ticket time")
@@ -35,6 +37,9 @@ func Run() error {
 	relaytorListen := flag.String("relaytor-listen", "", "publish a live offer using an invite file")
 	relaytorJoin := flag.String("relaytor-join", "", "watch for and join an offer using an invite file")
 	flag.Parse()
+	if *circuitLimit < 1 || *circuitLimit > circuitapi.MaxCircuitLimit {
+		return fmt.Errorf("-max-circuits must be between 1 and %d", circuitapi.MaxCircuitLimit)
+	}
 	if *headersOnly {
 		ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer cancel()
@@ -82,6 +87,6 @@ func Run() error {
 	return node.RunWorker(ctx, node.WorkerConfig{
 		Listen: *listen, Advertise: *advertise, DataDirectory: *data,
 		Bootstrap: *bootstrap, Proxy: *proxy, RPCURL: *rpcURL, Service: *service,
-		InternetExit: *internet, Background: *backgroundWorker, Hops: *hops, RunRelaytor: runRelaytor,
+		CircuitLimit: *circuitLimit, InternetExit: *internet, Background: *backgroundWorker, Hops: *hops, RunRelaytor: runRelaytor,
 	})
 }

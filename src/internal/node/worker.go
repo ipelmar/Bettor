@@ -17,6 +17,7 @@ import (
 )
 
 type WorkerConfig struct {
+	CircuitLimit                                                        int
 	Listen, Advertise, DataDirectory, Bootstrap, Proxy, RPCURL, Service string
 	InternetExit, Background                                            bool
 	Hops                                                                int
@@ -76,7 +77,7 @@ func RunWorker(ctx context.Context, config WorkerConfig) error {
 		localNode.maintainRelayIdentity(ctx, config.RPCURL, WorkTicket{Peer: libp2pHost.ID(), Addr: advertisedAddress.String(), Exit: config.InternetExit, Service: config.Service != ""}, seeds, hash)
 	}})
 	defer control.Close()
-	stopCircuitAPI, err := localNode.startCircuitAPI(ctx, config.DataDirectory)
+	stopCircuitAPI, err := localNode.startCircuitAPI(ctx, config.DataDirectory, config.CircuitLimit)
 	if err != nil {
 		return fmt.Errorf("start Bettor circuit API: %w", err)
 	}

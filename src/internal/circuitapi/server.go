@@ -16,7 +16,9 @@ import (
 const Version = 3
 const MaxDataFrame = 24 << 10
 const maxRequestLine = 64 << 10
-const maxClients = 16
+const DefaultCircuitLimit = 16
+const MaxCircuitLimit = 512
+const controlSlots = 4
 
 type Request struct {
 	Primitive json.RawMessage `json:"primitive,omitempty"`
@@ -39,9 +41,10 @@ type Event struct {
 }
 
 type Backend struct {
-	PeerID    string
-	Ready     func() bool
-	Primitive func(context.Context, json.RawMessage) (net.Conn, json.RawMessage, error)
+	CircuitLimit int
+	PeerID       string
+	Ready        func() bool
+	Primitive    func(context.Context, json.RawMessage) (net.Conn, json.RawMessage, error)
 }
 
 // Serve takes ownership of the listener and closes clients upon cancellation.
@@ -51,7 +54,15 @@ func Serve(ctx context.Context, listener net.Listener, backend Backend) error {
 	defer func() { cancel(); listener.Close(); clients.Wait() }()
 	stop := context.AfterFunc(ctx, func() { listener.Close() })
 	defer stop()
-	slots := make(chan struct{}, maxClients)
+	limit := backend.CircuitLimit
+	if limit == 0 {
+		limit = DefaultCircuitLimit
+	}
+	if limit < 1 || limit > MaxCircuitLimit {
+		return errors.New("invalid local circuit limit")
+	}
+	slots := make(chan struct{}, limit+controlSlots)
+	circuits := make(chan struct{}, limit)
 	for {
 		connection, err := listener.Accept()
 		if err != nil {
@@ -66,7 +77,7 @@ func Serve(ctx context.Context, listener net.Listener, backend Backend) error {
 			go func() {
 				defer clients.Done()
 				defer func() { <-slots }()
-				serveClient(ctx, connection, backend)
+				serveClient(ctx, connection, backend, circuits)
 			}()
 		default:
 			connection.Close()
@@ -74,7 +85,7 @@ func Serve(ctx context.Context, listener net.Listener, backend Backend) error {
 	}
 }
 
-func serveClient(parent context.Context, local net.Conn, backend Backend) {
+func serveClient(parent context.Context, local net.Conn, backend Backend, circuits chan struct{}) {
 	ctx, cancel := context.WithCancel(parent)
 	defer cancel()
 	defer local.Close()
@@ -117,6 +128,13 @@ func serveClient(parent context.Context, local net.Conn, backend Backend) {
 		}
 		if backend.Primitive == nil {
 			fail(errors.New("Bettor circuit primitives unavailable"))
+			return
+		}
+		select {
+		case circuits <- struct{}{}:
+			defer func() { <-circuits }()
+		default:
+			fail(errors.New("Bettor circuit limit reached; retry when a circuit closes"))
 			return
 		}
 		serveRawSession(ctx, cancel, decoder, emit, fail, request, backend)

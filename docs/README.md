@@ -170,3 +170,7 @@ A successful RandomX check exits silently. If it succeeds but the dashboard stil
 ## Next reliability work
 
 Priorities are clearer startup diagnostics for missing dependencies, headers and bootstrap peers; a documented upgrade/restart workflow that preserves configuration; and longer network tests covering relay churn, header outages and simultaneous endpoint restarts. Existing circuit setup retries and ticket-renewal tolerance do not migrate arbitrary SOCKS connections after their underlying path breaks. Relaytor provides recovery for applications using its session API.
+
+### Local circuit capacity
+
+Use `bettor -interactive -max-circuits 64` to give the local circuit API up to 64 simultaneous circuit streams. The default is 16 and the accepted range is 1–512. Restart an existing worker to apply the option. Bettor keeps four additional local connection slots available for requests such as status. A full circuit pool rejects new circuit requests with a retryable capacity message. The setting limits local streams and does not set a network-wide session capacity.
