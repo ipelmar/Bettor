@@ -105,6 +105,23 @@ func TestRoutorCLIOverRelaytor(t *testing.T) {
 		}
 		t.Fatalf("Routor never printed %q: %s (%v)", fragment, seen.String(), scanner.Err())
 	}
+	waitExit := func(s process) {
+		t.Helper()
+		var diagnostics strings.Builder
+		for s.status.Scan() {
+			diagnostics.WriteString(s.status.Text() + "\n")
+		}
+		if err := s.cmd.Wait(); err != nil {
+			t.Fatalf("Routor exited with %v: %s", err, diagnostics.String())
+		}
+	}
+	checkClosed := func(socket string) {
+		t.Helper()
+		path := filepath.Join(dataPerEndpoint[socket], "active-chat.relaytor")
+		if _, err := os.Stat(path); !os.IsNotExist(err) {
+			t.Fatalf("local /quit left checkpoint at %s: %v", path, err)
+		}
+	}
 	sender := start(aliceSocket, "listen", inviteFile)
 	waitLine(sender.status, "Preparing encrypted receive routes")
 	recipient := start(bobSocket, "join", inviteFile)
@@ -121,12 +138,9 @@ func TestRoutorCLIOverRelaytor(t *testing.T) {
 	if _, err := io.WriteString(sender.input, "/quit\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := sender.cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
-	if err := recipient.cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	waitExit(sender)
+	waitExit(recipient)
+	checkClosed(aliceSocket)
 
 	ringer := start(aliceSocket, "ring", strings.TrimSpace(string(id)))
 	waitLine(ringer.status, "Incoming call published")
@@ -158,10 +172,7 @@ func TestRoutorCLIOverRelaytor(t *testing.T) {
 	if _, err := io.WriteString(ringer.input, "/quit\n"); err != nil {
 		t.Fatal(err)
 	}
-	if err := ringer.cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
-	if err := joiner.cmd.Wait(); err != nil {
-		t.Fatal(err)
-	}
+	waitExit(ringer)
+	waitExit(joiner)
+	checkClosed(aliceSocket)
 }
