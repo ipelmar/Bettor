@@ -6,6 +6,7 @@ import (
 
 	"bettor/src/internal/control"
 	"context"
+	"encoding/json"
 	"net"
 	"sync"
 	"testing"
@@ -29,10 +30,10 @@ func (l *sessionListener) Accept() (net.Conn, error) {
 func (l *sessionListener) Close() error   { l.once.Do(func() { close(l.closed) }); return nil }
 func (l *sessionListener) Addr() net.Addr { return &net.UnixAddr{Name: "test", Net: "unix"} }
 func TestBackgroundSession(t *testing.T) {
-	for _, stop := range []bool{false, true} {
+	for _, shutdown := range []string{"detach", "stop", "stop without reading reply"} {
 		name := "last idle detach"
-		if stop {
-			name = "explicit stop"
+		if shutdown != "detach" {
+			name = shutdown
 		}
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
@@ -79,7 +80,12 @@ func TestBackgroundSession(t *testing.T) {
 				t.Fatal("detaching canceled mining")
 			default:
 			}
-			if stop {
+			if shutdown == "stop without reading reply" {
+				if err := json.NewEncoder(c).Encode(control.Request{Action: "stop"}); err != nil {
+					t.Fatal(err)
+				}
+				c.Close()
+			} else if shutdown == "stop" {
 				request(second, "stop", 0)
 			} else {
 				request(second, "m", 0)

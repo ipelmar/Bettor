@@ -10,6 +10,7 @@ import (
 	"net"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 type eventLog struct{ latest atomic.Value }
@@ -112,11 +113,14 @@ func (p *NodeControls) ServeControlSessions(l net.Listener) error {
 					reply.Error = err.Error()
 				}
 				mu.Unlock()
-				if enc.Encode(reply) != nil {
+				if req.Action == "stop" {
+					// A client closing before reading the reply still requested shutdown.
+					_ = conn.SetWriteDeadline(time.Now().Add(time.Second))
+					_ = enc.Encode(reply)
+					cancel()
 					return
 				}
-				if req.Action == "stop" {
-					cancel()
+				if enc.Encode(reply) != nil {
 					return
 				}
 				if req.Action == "detach" {
