@@ -34,29 +34,42 @@ func SelectCircuitPath(near []WorkTicket, service bool, hops int) ([]WorkTicket,
 	if hops < 1 || hops > MaxHops {
 		return nil, errors.New("invalid circuit length")
 	}
-	if len(near) < hops {
-		return nil, fmt.Errorf("need %d verified peers, found %d", hops, len(near))
+	pool := make([]WorkTicket, 0, len(near))
+	seen := make(map[peer.ID]struct{}, len(near))
+	exits := make([]int, 0, len(near))
+	for _, ticket := range near {
+		if _, exists := seen[ticket.Peer]; exists {
+			continue
+		}
+		seen[ticket.Peer] = struct{}{}
+		if (service && ticket.Service) || (!service && ticket.Exit) {
+			exits = append(exits, len(pool))
+		}
+		pool = append(pool, ticket)
 	}
-
-	// Shuffle without replacement, then reserve one exit-capable identity.
-	pool := append([]WorkTicket(nil), near...)
-	for index := len(pool) - 1; index > 0; index-- {
-		randomIndex, err := rand.Int(rand.Reader, big.NewInt(int64(index+1)))
+	if len(pool) < hops {
+		return nil, fmt.Errorf("need %d distinct verified peers, found %d", hops, len(pool))
+	}
+	if len(exits) == 0 {
+		return nil, errors.New("no verified exit supports this destination")
+	}
+	choice, err := rand.Int(rand.Reader, big.NewInt(int64(len(exits))))
+	if err != nil {
+		return nil, err
+	}
+	exitIndex := exits[choice.Int64()]
+	exit := pool[exitIndex]
+	pool[exitIndex] = pool[len(pool)-1]
+	pool = pool[:len(pool)-1]
+	for index := range hops - 1 {
+		choice, err := rand.Int(rand.Reader, big.NewInt(int64(len(pool)-index)))
 		if err != nil {
 			return nil, err
 		}
-		pool[index], pool[randomIndex.Int64()] = pool[randomIndex.Int64()], pool[index]
+		selected := index + int(choice.Int64())
+		pool[index], pool[selected] = pool[selected], pool[index]
 	}
-	for index, relayTicket := range pool {
-		if (service && relayTicket.Service) || (!service && relayTicket.Exit) {
-			path := make([]WorkTicket, hops)
-			path[hops-1] = relayTicket
-			pool = append(pool[:index], pool[index+1:]...)
-			copy(path[:hops-1], pool)
-			return path, nil
-		}
-	}
-	return nil, errors.New("no verified exit supports this destination")
+	return append(pool[:hops-1], exit), nil
 }
 
 const circuitSetupAttempts = 3
