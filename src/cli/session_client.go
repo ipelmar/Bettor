@@ -20,12 +20,27 @@ import (
 type console struct {
 	ctx context.Context
 
-	client *control.Client
-	state  control.State
+	client     *control.Client
+	connection net.Conn
+	state      control.State
 }
 
 func (c *console) request(action string, hops int) error {
+	if err := c.ctx.Err(); err != nil {
+		return err
+	}
+	if err := c.connection.SetDeadline(time.Now().Add(10 * time.Second)); err != nil {
+		return err
+	}
+	stop := context.AfterFunc(c.ctx, func() { _ = c.connection.Close() })
+	defer stop()
 	state, err := c.client.Send(action, hops)
+	var networkError net.Error
+	if errors.As(err, &networkError) && networkError.Timeout() {
+		_ = c.connection.Close()
+	} else {
+		_ = c.connection.SetDeadline(time.Time{})
+	}
 	c.state = state
 	return err
 }
@@ -104,7 +119,7 @@ func attachToBackgroundNode(data string, shutdown bool) error {
 	unix.Flock(int(lock.Fd()), unix.LOCK_UN)
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer cancel()
-	c := console{ctx: ctx, client: control.NewClient(conn)}
+	c := console{ctx: ctx, client: control.NewClient(conn), connection: conn}
 	if shutdown {
 		if err := c.request("stop", 0); err != nil {
 			return err
