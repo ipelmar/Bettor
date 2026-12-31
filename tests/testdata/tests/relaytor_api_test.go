@@ -175,4 +175,12 @@ func TestRoutorCLIOverRelaytor(t *testing.T) {
 	waitExit(ringer)
 	waitExit(joiner)
 	checkClosed(aliceSocket)
+	output, err = command(bobSocket, "incoming").CombinedOutput()
+	if err != nil || strings.TrimSpace(string(output)) != "No incoming calls." {
+		t.Fatalf("ended call reappeared in the inbox: %v, %s", err, output)
+	}
+	output, err = command(bobSocket, "join", incomingFile).CombinedOutput()
+	if err == nil || !strings.Contains(string(output), "invitation was already handled") {
+		t.Fatalf("a used invite could be joined again: %v, %s", err, output)
+	}
 }
