@@ -26,6 +26,29 @@ if ! "$tmp" -check-randomx >/dev/null 2>&1; then
 fi
 mv -fT -- "$tmp" "$dest/bettor"
 printf 'Installed %s/bettor\n' "$dest"
-if [[ ":$PATH:" != *":$dest:"* ]]; then
-    printf 'Add this line to your shell startup file and run it in this terminal:\nexport PATH=%q:"$PATH"\n' "$dest"
+case ":$PATH:" in
+    *":$dest:"*) ;;
+    *)
+        profile=${BETTOR_SHELL_PROFILE:-}
+        if [[ -z $profile ]]; then
+            if [[ ${SHELL##*/} == zsh ]]; then
+                profile="$HOME/.zshrc"
+            else
+                profile="$HOME/.profile"
+            fi
+        fi
+        mkdir -p -- "$(dirname -- "$profile")"
+        path_line="export PATH=\"$dest:\$PATH\""
+        if [[ ! -f $profile ]] || ! grep -Fqx -- "$path_line" "$profile"; then
+            printf '\n%s\n' "$path_line" >> "$profile"
+            printf 'Added %s to PATH in %s\n' "$dest" "$profile"
+        fi
+        export PATH="$dest:$PATH"
+        ;;
+esac
+printf 'Active command: %s\n' "$(command -v bettor)"
+if [[ $(command -v bettor) != "$dest/bettor" ]]; then
+    echo "Another bettor command appears earlier in PATH: $(command -v bettor)" >&2
+    echo "Run '$dest/bettor' directly or move $dest earlier in PATH." >&2
+    exit 1
 fi
