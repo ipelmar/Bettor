@@ -40,7 +40,7 @@ func TestAdmissionRechecksRoundAndPeerAfterWorkVerification(t *testing.T) {
 			for range 2 {
 				go func() { results <- round.AdmitVerifiedRelay(ticket) }()
 			}
-			for range 2 {
+			for range 1 {
 				select {
 				case <-entered:
 				case err := <-results:
@@ -52,9 +52,7 @@ func TestAdmissionRechecksRoundAndPeerAfterWorkVerification(t *testing.T) {
 			if cancelRound {
 				round.Cancel()
 			}
-			for range 2 {
-				release <- struct{}{}
-			}
+			release <- struct{}{}
 			for range 2 {
 				err := <-results
 				if cancelRound && !errors.Is(err, context.Canceled) {

@@ -63,31 +63,41 @@ func (connection *CellConn) Write(buffer []byte) (int, error) {
 		return 0, connection.writeFailure
 	}
 	total := 0
-	var cell [cellSize]byte
+	var batch [32 * cellSize]byte
 	for len(buffer) > 0 {
-		clear(cell[:])
-		bytesCopied := copy(cell[2:], buffer)
-		binary.BigEndian.PutUint16(cell[:2], uint16(bytesCopied))
+		payload := min(len(buffer), 32*(cellSize-2))
+		cells := (payload + cellSize - 3) / (cellSize - 2)
+		packet := batch[:cells*cellSize]
+		clear(packet)
+		copied := 0
+		for i := 0; i < cells; i++ {
+			n := min(payload-copied, cellSize-2)
+			binary.BigEndian.PutUint16(packet[i*cellSize:], uint16(n))
+			copy(packet[i*cellSize+2:], buffer[copied:copied+n])
+			copied += n
+		}
 		offset := 0
-		for offset < len(cell) {
-			written, err := connection.Conn.Write(cell[offset:])
-			offset += written
-			if err != nil || written == 0 {
+		for offset < len(packet) {
+			n, err := connection.Conn.Write(packet[offset:])
+			if n < 0 || n > len(packet)-offset {
+				n = 0
+				err = io.ErrShortWrite
+			}
+			offset += n
+			if err != nil || n == 0 {
 				if err == nil {
 					err = io.ErrShortWrite
 				}
-				if offset == len(cell) {
-					total += bytesCopied
-				}
-				if offset > 0 && offset < len(cell) {
+				total += min(payload, (offset/cellSize)*(cellSize-2))
+				if offset%cellSize != 0 {
 					connection.writeFailure = err
 					_ = connection.Conn.Close()
 				}
 				return total, err
 			}
 		}
-		total += bytesCopied
-		buffer = buffer[bytesCopied:]
+		total += payload
+		buffer = buffer[payload:]
 	}
 	return total, nil
 }

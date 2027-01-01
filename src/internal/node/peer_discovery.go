@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log"
+	"sync"
 	"time"
 
 	"bettor/src/internal/wire"
@@ -32,11 +33,20 @@ func (localNode *RelayNode) handleAuthenticatedStream(stream network.Stream, han
 		stream.Reset()
 		return
 	}
+	remote := stream.Conn().RemotePeer()
+	if !localNode.peerStreams.acquire(remote) {
+		stream.Reset()
+		return
+	}
+	defer localNode.peerStreams.release(remote)
 	identityRound := localNode.active.Load()
 	if identityRound == nil {
 		stream.Reset()
 		return
 	}
+	writeContext, stopWrites := context.WithCancel(identityRound.circuitContext())
+	defer stopWrites()
+	stream = &scheduledRelayStream{Stream: stream, context: writeContext, writers: localNode.peerStreams.writerQueue(remote)}
 	stop := context.AfterFunc(identityRound.circuitContext(), func() { stream.Reset() })
 	defer stop()
 	stream.SetDeadline(time.Now().Add(20 * time.Second))
@@ -101,27 +111,56 @@ func (localNode *RelayNode) DiscoverRelayPeers(identityRound *RelayIdentityRound
 	for identityRound.Err() == nil {
 		target := identityRound.self.RoutingID()
 		seen := map[peer.ID]bool{}
+		queryBatch := func(peers []peer.AddrInfo) {
+			var workers sync.WaitGroup
+			for _, remotePeer := range peers {
+				workers.Go(func() {
+					if identityRound.Err() == nil {
+						if err := localNode.QueryRelayPeers(identityRound, remotePeer, target); err != nil && identityRound.Err() == nil {
+							log.Printf("discovery %s: %v", remotePeer.ID, err)
+						}
+					}
+				})
+			}
+			workers.Wait()
+		}
+		queued := make([]peer.AddrInfo, 0, 3)
+		queries := 0
 		for _, remotePeer := range seeds {
-			if remotePeer.ID != identityRound.self.Peer {
-				if err := localNode.QueryRelayPeers(identityRound, remotePeer, target); err != nil && identityRound.Err() == nil {
-					log.Printf("bootstrap %s: %v", remotePeer.ID, err)
-				}
-				seen[remotePeer.ID] = true
+			if queries >= 100 || identityRound.Err() != nil {
+				break
+			}
+			if remotePeer.ID == identityRound.self.Peer || seen[remotePeer.ID] {
+				continue
+			}
+			seen[remotePeer.ID] = true
+			queries++
+			queued = append(queued, remotePeer)
+			if len(queued) == 3 {
+				queryBatch(queued)
+				queued = queued[:0]
 			}
 		}
-		for queries := 0; queries < 100 && identityRound.Err() == nil; queries++ {
-			var next *WorkTicket
-			for _, relayTicket := range identityRound.ClosestRelayTickets(target) {
-				if !seen[relayTicket.Peer] {
-					next = &relayTicket
+		if len(queued) > 0 {
+			queryBatch(queued)
+		}
+		for queries < 100 && identityRound.Err() == nil {
+			queued = queued[:0]
+			for _, ticket := range identityRound.ClosestRelayTickets(target) {
+				if seen[ticket.Peer] || ticket.Peer == identityRound.self.Peer {
+					continue
+				}
+				seen[ticket.Peer] = true
+				queries++
+				queued = append(queued, TicketPeerAddress(ticket))
+				if len(queued) == 3 || queries == 100 {
 					break
 				}
 			}
-			if next == nil {
+			if len(queued) == 0 {
 				break
 			}
-			seen[next.Peer] = true
-			_ = localNode.QueryRelayPeers(identityRound, TicketPeerAddress(*next), target)
+			queryBatch(queued)
 		}
 		select {
 		case <-identityRound.Done():

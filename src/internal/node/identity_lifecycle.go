@@ -38,10 +38,19 @@ func (localNode *RelayNode) maintainRelayIdentity(ctx context.Context, endpoint 
 	defer source.CloseIdleConnections()
 	polls := time.NewTicker(headerPollInterval)
 	defer polls.Stop()
-	localNode.RunIdentityMaintenance(ctx, base, seeds, hash, source.Window, polls.C, headerOutageGrace)
+	miningHash, err := randomx.OpenMining()
+	if err != nil {
+		localNode.phase.Store("Mining unavailable: " + err.Error())
+		return
+	}
+	localNode.runIdentityMaintenance(ctx, base, seeds, hash, miningHash, source.Window, polls.C, headerOutageGrace)
 }
 
 func (localNode *RelayNode) RunIdentityMaintenance(ctx context.Context, base WorkTicket, seeds []peer.AddrInfo, hash randomx.HashFunction, readWindow readHeaderWindow, polls <-chan time.Time, outageGrace time.Duration) {
+	localNode.runIdentityMaintenance(ctx, base, seeds, hash, hash, readWindow, polls, outageGrace)
+}
+
+func (localNode *RelayNode) runIdentityMaintenance(ctx context.Context, base WorkTicket, seeds []peer.AddrInfo, hash, miningHash randomx.HashFunction, readWindow readHeaderWindow, polls <-chan time.Time, outageGrace time.Duration) {
 	var active, mining, retired *RelayIdentityRound
 	var trafficContext context.Context
 	var stopTraffic context.CancelFunc
@@ -98,7 +107,7 @@ func (localNode *RelayNode) RunIdentityMaintenance(ctx context.Context, base Wor
 			localNode.phase.Store(fmt.Sprintf("Identity ready · renewing at block %d", anchor.Height))
 		}
 		go func(round *RelayIdentityRound) {
-			ticket, err := MineRelayTicket(round.Context, round.anchor, base, localNode.host.Peerstore().PrivKey(localNode.host.ID()), hash)
+			ticket, err := MineRelayTicket(round.Context, round.anchor, base, localNode.host.Peerstore().PrivKey(localNode.host.ID()), miningHash)
 			select {
 			case results <- minedIdentity{round, ticket, err}:
 			case <-round.Done():
@@ -188,6 +197,10 @@ func (localNode *RelayNode) RunIdentityMaintenance(ctx context.Context, base Wor
 			if retired != nil {
 				retired.mu.Lock()
 				maps.Copy(result.round.peers, retired.peers)
+				result.round.window = maps.Clone(retired.window)
+				if result.round.window == nil {
+					result.round.window = map[[32]byte]chain.WorkAnchor{retired.anchor.Anchor: retired.anchor}
+				}
 				retired.mu.Unlock()
 				retired = nil
 			}

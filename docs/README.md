@@ -174,3 +174,21 @@ Priorities are clearer startup diagnostics for missing dependencies, headers and
 ### Local circuit capacity
 
 Use `bettor -interactive -max-circuits 64` to give the local circuit API up to 64 simultaneous circuit streams. The default is 16 and the accepted range is 1–512. Restart an existing worker to apply the option. Bettor keeps four additional local connection slots available for requests such as status. A full circuit pool rejects new circuit requests with a retryable capacity message. The setting limits local streams and does not set a network-wide session capacity.
+
+## Bounded concurrency and transport batching
+
+Peer discovery queries up to three peers concurrently, deduplicating peers and limiting each discovery pass to 100 queries including seeds. Slow peers still have individual query deadlines. This changes scheduling, not identity verification or routing policy.
+
+RandomX uses a process-wide pool of independent native VMs and caches for concurrent hashing. The default is two workers, with caches initialized on demand. Set `BETTOR_RANDOMX_WORKERS=1` before starting the background worker on memory-constrained machines; accepted values are 1–4. Each initialized worker needs roughly 256 MiB for its cache plus VM overhead, so two active workers need roughly 512 MiB before other node allocations. More workers do not guarantee more throughput. Restart the background worker to change the setting.
+
+Cell writes combine up to 32 fixed-size cells into one underlying write without waiting for more application data. The 512-byte wire format and padding remain unchanged. Short writes preserve complete-cell progress; a failure inside a cell closes the connection to prevent stream misalignment. Native race tests include concurrent hashing across multiple callers, and wire tests verify batching preserves payloads and padding.
+
+### Admission and hashing under load
+
+Concurrent checks of the same complete ticket and anchor share one verification. Each identity round retains at most 512 successful checks and admits at most 32 distinct checks in flight; failures are not cached. The existing peer table remains capped at 4,096 entries. Anchor height, seed and target participate in cache identity, and header refresh removes entries whose anchor metadata changed or expired. Renewal carries forward the anchor metadata needed to validate copied peers.
+
+Native hashing schedules verification ahead of queued mining, with a mining turn after eight verification admissions when both compete. Only one mining hash runs at a time, leaving other configured workers available for verification. The configured worker count remains the memory bound. An active native hash cannot be interrupted; these limits do not promise immediate service under sustained overload.
+
+Inbound lookup and relay streams share the existing 64-stream node limit and now have a 16-stream limit per immediate libp2p peer. Excess streams are reset immediately. Writes share two permits per immediate peer and yield their permit after each 32 KiB chunk. Waiting writes are bounded by admitted streams; a blocked peer does not hold a global write lock. These are admission and cooperative scheduling limits, not guaranteed equal bandwidth or protection against an attacker with many identities. Limits apply to immediate relay neighbors, not end-user contact IDs.
+
+Run `./scripts/benchmark.sh -benchtime=2s -count=3` for the concurrent verification-cache microbenchmark. It excludes signature verification, native hashing and network traffic. Use `BETTOR_TEST_RANDOMX=1 BETTOR_TEST_RELAYTOR_DIR=/path/to/Relaytor ./scripts/test.sh` for native hashing and combined circuit/recovery tests.

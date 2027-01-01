@@ -65,3 +65,38 @@ func TestCellReadDeadlineAppliesToBufferedPayload(t *testing.T) {
 		t.Fatalf("%q %v", output, err)
 	}
 }
+
+type countingCellWriter struct {
+	net.Conn
+	output bytes.Buffer
+	calls  int
+}
+
+func (w *countingCellWriter) Write(data []byte) (int, error) { w.calls++; return w.output.Write(data) }
+func TestCellsBatchWithoutChangingWireBytes(t *testing.T) {
+	transport := new(countingCellWriter)
+	conn := &CellConn{Conn: transport}
+	payload := bytes.Repeat([]byte("payload"), 10000)
+	if n, err := conn.Write(payload); err != nil || n != len(payload) {
+		t.Fatalf("%d %v", n, err)
+	}
+	expectedCells := (len(payload) + 509) / 510
+	if transport.calls != (expectedCells+31)/32 {
+		t.Fatalf("writes=%d cells=%d", transport.calls, expectedCells)
+	}
+	raw := transport.output.Bytes()
+	var decoded []byte
+	for len(raw) > 0 {
+		n := int(raw[0])<<8 | int(raw[1])
+		decoded = append(decoded, raw[2:2+n]...)
+		for _, padding := range raw[2+n : 512] {
+			if padding != 0 {
+				t.Fatal("nonzero padding")
+			}
+		}
+		raw = raw[512:]
+	}
+	if !bytes.Equal(decoded, payload) {
+		t.Fatal("changed payload")
+	}
+}

@@ -52,3 +52,5 @@ The build writes `bin/bettor`. The standard test suite runs with the race detect
 ## License
 
 MIT. See [LICENSE](LICENSE).
+
+For resource limits, hashing concurrency and repeatable benchmarks, see [the detailed guide](docs/README.md#bounded-concurrency-and-transport-batching).

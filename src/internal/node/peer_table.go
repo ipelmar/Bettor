@@ -22,6 +22,7 @@ type RelayIdentityRound struct {
 	anchor           chain.WorkAnchor
 	self             WorkTicket
 	hash             randomx.HashFunction
+	verification     ticketVerificationCache
 	mu               sync.Mutex
 	window           map[[32]byte]chain.WorkAnchor
 	peers            map[peer.ID]WorkTicket
@@ -126,7 +127,7 @@ func (identityRound *RelayIdentityRound) AdmitVerifiedRelay(candidateTicket Work
 	if ok && cached == candidateTicket {
 		return nil
 	}
-	if err := verifyRelayTicket(anchor, candidateTicket, identityRound.hash); err != nil {
+	if err := identityRound.verification.verify(identityRound.Context, ticketVerificationKey{anchor, candidateTicket}, func() error { return verifyRelayTicket(anchor, candidateTicket, identityRound.hash) }); err != nil {
 		return err
 	}
 	identityRound.mu.Lock()
@@ -134,8 +135,8 @@ func (identityRound *RelayIdentityRound) AdmitVerifiedRelay(candidateTicket Work
 	if err := identityRound.Err(); err != nil {
 		return err
 	}
-	if _, ok := identityRound.findWorkAnchor(candidateTicket.Anchor); !ok {
-		return errors.New("expired anchor")
+	if current, ok := identityRound.findWorkAnchor(candidateTicket.Anchor); !ok || current != anchor {
+		return errors.New("expired or changed anchor")
 	}
 	if _, present := identityRound.peers[candidateTicket.Peer]; len(identityRound.peers) >= 4096 && !present {
 		return errors.New("epoch routing table full")
@@ -165,13 +166,20 @@ func (identityRound *RelayIdentityRound) findWorkAnchor(hash [32]byte) (chain.Wo
 func (identityRound *RelayIdentityRound) RefreshAnchorWindow(headers []chain.WorkAnchor) bool {
 	identityRound.mu.Lock()
 	defer identityRound.mu.Unlock()
+	previousWindow := identityRound.window
 	identityRound.window = make(map[[32]byte]chain.WorkAnchor, len(headers))
 	for _, anchor := range headers {
 		identityRound.window[anchor.Anchor] = anchor
 	}
+	identityRound.verification.prune(identityRound.window)
 	countBefore := len(identityRound.peers)
 	for id, candidateTicket := range identityRound.peers {
-		if _, ok := identityRound.findWorkAnchor(candidateTicket.Anchor); !ok {
+		current, ok := identityRound.findWorkAnchor(candidateTicket.Anchor)
+		previous := identityRound.anchor
+		if previousWindow != nil {
+			previous = previousWindow[candidateTicket.Anchor]
+		}
+		if !ok || current != previous {
 			delete(identityRound.peers, id)
 		}
 	}

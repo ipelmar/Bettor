@@ -24,6 +24,7 @@ type RelayNode struct {
 	active          atomic.Pointer[RelayIdentityRound]
 	cert            tls.Certificate
 	slots           chan struct{}
+	peerStreams     peerStreamLimits
 	service         string
 	internet        bool
 }
