@@ -20,4 +20,9 @@ fi
 overlay_file=$(mktemp)
 trap 'rm -f "$overlay_file"' EXIT
 python3 scripts/test_overlay.py "$overlay_file"
-go test -race -mod=mod -buildvcs=false -overlay "$overlay_file" "$@" ./...
+# Go's cache does not track source files in the external integration checkouts.
+cache_flags=()
+if [[ -n ${BETTOR_TEST_RELAYTOR_DIR:-} || -n ${BETTOR_TEST_STORTOR_DIR:-} ]]; then
+    cache_flags=(-count=1)
+fi
+go test -race -mod=mod -buildvcs=false -overlay "$overlay_file" "${cache_flags[@]}" "$@" ./...
